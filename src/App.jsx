@@ -1446,10 +1446,10 @@ function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami }
         </div>
       ) : (
         <button className="banner" onClick={() => { setConfigurandoViagem(true); setDataInicioForm(hoje()); setDataFimForm(hoje()); }}
-          style={{ width: "100%", marginTop: 8, cursor: "pointer", textAlign: "left", background: C.bg2, border: `1px solid ${C.line}` }}>
-          <Plane size={18} color={C.mut} />
+          style={{ width: "100%", marginTop: 8, cursor: "pointer", textAlign: "left", background: "rgba(23,146,91,.12)", border: `1px solid ${C.p10}` }}>
+          <Plane size={18} color={C.p10} />
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 14, fontWeight: 600 }}>Modo viagem</div>
+            <div style={{ fontSize: 14, fontWeight: 600, color: C.travel }}>Modo viagem</div>
             <div style={{ fontSize: 12, color: C.mut, marginTop: 2 }}>Defina as datas pra rotinas adaptadas ao hotel</div>
           </div>
         </button>
@@ -2308,7 +2308,7 @@ function Perfil({ perfil, salvarPerfil, treinos, salvarTreinos, pesos, salvarPes
         }}>
         <Dumbbell size={18} color={p.prefMaquina !== false ? C.p10 : C.mut} />
         <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 14, fontWeight: 600 }}>Priorizar aparelhos guiados</div>
+          <div style={{ fontSize: 14, fontWeight: 600, color: p.prefMaquina !== false ? C.travel : C.mut }}>Priorizar aparelhos guiados</div>
           <div style={{ fontSize: 12, color: C.mut, marginTop: 2 }}>
             Menos halteres e barra livre, mais máquina — só sai da máquina se faltar opção
           </div>
@@ -2367,7 +2367,7 @@ function Perfil({ perfil, salvarPerfil, treinos, salvarTreinos, pesos, salvarPes
         }}>
         <Activity size={18} color={p.abdominais !== false ? C.p10 : C.mut} />
         <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 14, fontWeight: 600 }}>Abdominais no fim do treino</div>
+          <div style={{ fontSize: 14, fontWeight: 600, color: p.abdominais !== false ? C.travel : C.mut }}>Abdominais no fim do treino</div>
           <div style={{ fontSize: 12, color: C.mut, marginTop: 2 }}>
             Mini rotina opcional de 3 exercícios, que você abre só se quiser
           </div>
