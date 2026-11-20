@@ -1,7 +1,7 @@
 {
   "name": "Meu Treino",
   "short_name": "Meu Treino",
-  "description": "Rotinas de musculação personalizadas — Smart Fit e modo viagem",
+  "description": "Rotinas de musculação personalizadas para academias com máquinas guiadas, com modo viagem",
   "start_url": ".",
   "display": "standalone",
   "background_color": "#15161A",

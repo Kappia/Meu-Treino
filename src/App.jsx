@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   Dumbbell, Plane, TrendingUp, Scale, User, Check, ChevronDown,
   RefreshCw, Plus, Trash2, Flame, Trophy, Calendar, Timer, Youtube, Activity, Download, Upload,
-  Shield, Award, Zap, Star, Medal, Target, Crown,
+  Shield, Award, Zap, Star, Medal, Target, Crown, Clock, Database, X,
 } from "lucide-react";
 import {
   LineChart, Line, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
@@ -67,7 +67,7 @@ function calcularCalorias(tipo, minutos, pesoKg, intensidade = "media") {
 }
 
 /* ---------------------------------------------------------------
-   BANCO DE EXERCÍCIOS — adaptado aos aparelhos da Smart Fit
+   BANCO DE EXERCÍCIOS — adaptado a academias com máquinas guiadas
    (Matrix/Life Fitness: máquinas guiadas, crossover, gravitron,
    leg press, hack, cadeiras e halteres. Muitas unidades não têm
    rack para agachamento livre/terra com barra olímpica, por isso
@@ -280,6 +280,13 @@ const OBJETIVOS = {
 };
 const LISTA_OBJETIVOS = Object.entries(OBJETIVOS).map(([id, o]) => [id, o.label]);
 
+// descanso: automático (com um ajuste em segundos, herdado de versões antigas) ou
+// um valor fixo escolhido pelo usuário — nesse caso o 2º argumento é { fixo: N }
+function aplicarDescanso(base, ajuste) {
+  if (ajuste && typeof ajuste === "object") return Math.max(15, ajuste.fixo);
+  return Math.max(15, base + (ajuste || 0));
+}
+
 function prescricao(tipo, objetivo, idade, ajusteDescanso = 0) {
   const cfg = (OBJETIVOS[objetivo] || OBJETIVOS.hipertrofia)[tipo];
   let { reps, series, desc } = cfg;
@@ -288,7 +295,7 @@ function prescricao(tipo, objetivo, idade, ajusteDescanso = 0) {
     desc += 30;
     if (objetivo === "forca" && tipo === "C") reps = "5-8";
   }
-  desc = Math.max(15, desc + ajusteDescanso);
+  desc = aplicarDescanso(desc, ajusteDescanso);
   return { reps, series, desc };
 }
 
@@ -378,7 +385,7 @@ function montarViagem(equip, minutos, diaViagem, objetivo, idade, ajusteDescanso
   };
   const reps = equip === "nenhum" ? "15-20" : (repsPorObjetivo[objetivo] || "10-15");
   const curto = objetivo === "emagrecimento" || objetivo === "resistencia";
-  const desc = Math.max(15, (curto ? 25 : minutos <= 20 ? 30 : idade >= 45 ? 75 : 60) + ajusteDescanso);
+  const desc = aplicarDescanso(curto ? 25 : minutos <= 20 ? 30 : idade >= 45 ? 75 : 60, ajusteDescanso);
   return sel.map((e) => ({ nome: e.n, alvo: e.alvo, series, reps, desc }));
 }
 
@@ -475,7 +482,8 @@ function montarAbdominais(semente, equip, ajusteDescanso = 0, excluir = []) {
     : true;
   const pool = POOL_ABS.filter((e) => liberado(e) && !excluir.includes(e.n));
   const sel = girar(pool, semente * 3).slice(0, 3);
-  const desc = Math.max(15, 20 + ajusteDescanso);
+  // abdominais descansam pouco: mesmo com descanso fixo alto, no máximo 45s
+  const desc = aplicarDescanso(20, ajusteDescanso && typeof ajusteDescanso === "object" ? { fixo: Math.min(ajusteDescanso.fixo, 45) } : ajusteDescanso);
   return sel.map((e) => ({
     nome: e.n, tipo: "I", eq: e.eq, series: 3, desc,
     reps: e.iso ? "30-45" : "15-20", unid: e.iso ? "s" : "r",
@@ -863,6 +871,17 @@ input.f::placeholder { color: #5C606B; }
 .dia-pill[data-on="1"] { background: ${C.p10}; border-color: ${C.p10}; color: #fff; }
 .dia-pill[data-hoje="1"] { border-color: ${C.txt}; }
 
+/* --- perfil em cards + janela de edição --- */
+.perfil-card { padding: 14px 10px; text-align: center; cursor: pointer; color: inherit; font-family: inherit; min-width: 0; }
+.perfil-card:hover { border-color: #4A4F5A; }
+.sheet-bd { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; justify-content: center; }
+.sheet { width: 100%; max-width: 620px; background: ${C.bg2}; border: 1px solid ${C.line}; border-bottom: 0;
+         border-radius: 20px 20px 0 0; padding: 12px 16px calc(16px + env(safe-area-inset-bottom));
+         max-height: 88vh; max-height: 88dvh; display: flex; flex-direction: column; animation: subirSheet .22s ease-out; }
+.sheet-grip { width: 38px; height: 4px; border-radius: 2px; background: ${C.line}; margin: 0 auto 12px; flex-shrink: 0; }
+.sheet-body { overflow-y: auto; flex: 1; min-height: 0; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
+@keyframes subirSheet { from { transform: translateY(40px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
 @media (prefers-reduced-motion: reduce) { .gym * { transition: none !important; animation: none !important; } }
 `;
 
@@ -875,23 +894,29 @@ export default function App() {
   const [treinos, setTreinos] = useState([]);
   const [pesos, setPesos] = useState([]);
   const [cardios, setCardios] = useState([]);
+  const [sessao, setSessao] = useState(null);   // treino em andamento salvo (séries já marcadas)
   const [aba, setAba] = useState("treino");
 
   useEffect(() => {
     (async () => {
-      const [p, t, w, c] = await Promise.all([
+      const [p, t, w, c, ses] = await Promise.all([
         store.get("gym:perfil", null),
         store.get("gym:treinos", []),
         store.get("gym:pesos", []),
         store.get("gym:cardios", []),
+        store.get("gym:sessao", null),
       ]);
       setPerfil(p);
       setTreinos(t || []);
       setPesos(w || []);
       setCardios(c || []);
+      setSessao(ses);
       setCarregando(false);
     })();
   }, []);
+
+  // ao trocar de aba, volta ao topo da nova tela
+  useEffect(() => { try { window.scrollTo(0, 0); } catch {} }, [aba]);
 
   const salvarPerfil = (p) => { setPerfil(p); store.set("gym:perfil", p); };
   const salvarTreinos = (t) => { setTreinos(t); store.set("gym:treinos", t); };
@@ -917,10 +942,12 @@ export default function App() {
         <Onboarding onPronto={salvarPerfil} />
       ) : (
         <>
-          {aba === "treino" && (
+          {/* o Treino fica SEMPRE montado (só escondido) — assim o que você marcou,
+              o cronômetro de descanso e o dia selecionado não se perdem ao trocar de aba */}
+          <div style={{ display: aba === "treino" ? "block" : "none" }}>
             <Treino perfil={perfil} treinos={treinos} salvarTreinos={salvarTreinos} salvarPerfil={salvarPerfil}
-              gami={gami} calcGami={calcGami} />
-          )}
+              gami={gami} calcGami={calcGami} sessaoInicial={sessao} />
+          </div>
           {aba === "cardio" && <Cardio perfil={perfil} cardios={cardios} salvarCardios={salvarCardios} />}
           {aba === "progresso" && <Progresso perfil={perfil} treinos={treinos} salvarTreinos={salvarTreinos} gami={gami} />}
           {aba === "peso" && <Peso perfil={perfil} pesos={pesos} salvarPesos={salvarPesos} salvarPerfil={salvarPerfil} />}
@@ -928,7 +955,7 @@ export default function App() {
             <Perfil perfil={perfil} salvarPerfil={salvarPerfil}
               treinos={treinos} salvarTreinos={salvarTreinos}
               pesos={pesos} salvarPesos={salvarPesos}
-              cardios={cardios} salvarCardios={salvarCardios} />
+              cardios={cardios} salvarCardios={salvarCardios} gami={gami} />
           )}
           <nav className="nav">
             {[
@@ -1042,7 +1069,15 @@ function Onboarding({ onPronto }) {
         </Campo>
       </div>
 
-      <button className="btn btn-p btn-full" style={{ marginTop: 26, opacity: valido ? 1 : 0.4 }}
+      <div style={{ fontSize: 12, color: C.mut, marginTop: 22, lineHeight: 1.55 }}>
+        As rotinas são sugestões gerais e não substituem a orientação de um médico ou educador físico.
+        Ao continuar, você declara ter lido o{" "}
+        <a href="/aviso-saude.html" target="_blank" rel="noopener noreferrer" style={{ color: C.p15 }}>Aviso de saúde</a>
+        {" "}e a{" "}
+        <a href="/privacidade.html" target="_blank" rel="noopener noreferrer" style={{ color: C.p15 }}>Política de privacidade</a>.
+      </div>
+
+      <button className="btn btn-p btn-full" style={{ marginTop: 14, opacity: valido ? 1 : 0.4 }}
         disabled={!valido}
         onClick={() =>
           onPronto({
@@ -1070,7 +1105,7 @@ function Campo({ label, children }) {
 /* ---------------------------------------------------------------
    ABA TREINO
 --------------------------------------------------------------- */
-function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami }) {
+function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami, sessaoInicial }) {
   const hj = new Date();
   const [diaSel, setDiaSel] = useState(hj.getDay());
   const [configurandoViagem, setConfigurandoViagem] = useState(false);
@@ -1086,6 +1121,12 @@ function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami }
   const [aviso, setAviso] = useState(null);        // toast: "+3 XP" ou "Novo recorde"
   const [resumoXp, setResumoXp] = useState(null);  // card de XP ao concluir
   const audioCtxRef = useRef(null);
+
+  // sessão em andamento: séries marcadas por rotina (chave), guardadas também no
+  // armazenamento pra sobreviver ao celular fechar o app. Vale só pro dia de hoje.
+  const sessoesRef = useRef(sessaoInicial && sessaoInicial.data === hoje() ? { ...sessaoInicial.logs } : {});
+  const logRef = useRef({});
+  const chaveRef = useRef("");
 
   // a viagem fica ativa sozinha durante o período salvo no perfil —
   // sobrevive a fechar o app e volta ao normal sozinha ao passar do fim
@@ -1130,18 +1171,24 @@ function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami }
 
   const minutosBase = viagem ? minutos : perfil.minutosTreino || 30;
 
+  // descanso escolhido no perfil: valor fixo (ex.: 90s) ou automático (+ ajuste antigo)
+  const ajusteDesc = useMemo(
+    () => (perfil.descansoFixo ? { fixo: perfil.descansoFixo } : perfil.ajusteDescanso || 0),
+    [perfil.descansoFixo, perfil.ajusteDescanso]
+  );
+
   const exercicios = useMemo(() => {
-    if (viagem) return montarViagem(equip, minutos, viagemInfo.diaIndex, perfil.objetivo, perfil.idade, perfil.ajusteDescanso || 0, focoDoDia);
+    if (viagem) return montarViagem(equip, minutos, viagemInfo.diaIndex, perfil.objetivo, perfil.idade, ajusteDesc, focoDoDia);
     if (!plano) return [];
-    return montarDia(plano.grupos, ciclo + plano.repeticao, perfil.nivel, perfil.objetivo, perfil.idade, perfil.minutosTreino || 30, perfil.prefMaquina !== false, perfil.enfasePernas || "padrao", perfil.ajusteDescanso || 0);
+    return montarDia(plano.grupos, ciclo + plano.repeticao, perfil.nivel, perfil.objetivo, perfil.idade, perfil.minutosTreino || 30, perfil.prefMaquina !== false, perfil.enfasePernas || "padrao", ajusteDesc);
   }, [viagem, viagemInfo, focoDoDia, equip, minutos, plano, ciclo, perfil]);
 
   // mini rotina opcional de abdominais no fim do treino (não entra no tempo de musculação)
   const abdominais = useMemo(() => {
     if (perfil.abdominais === false || !exercicios.length) return [];
     const semente = viagemInfo ? viagemInfo.diaIndex + 1 : ciclo * 7 + diaSel + 1;
-    return montarAbdominais(semente, viagem ? equip : "academia", perfil.ajusteDescanso || 0, exercicios.map((e) => e.nome));
-  }, [perfil.abdominais, perfil.ajusteDescanso, exercicios, viagem, viagemInfo, equip, ciclo, diaSel]);
+    return montarAbdominais(semente, viagem ? equip : "academia", ajusteDesc, exercicios.map((e) => e.nome));
+  }, [perfil.abdominais, ajusteDesc, exercicios, viagem, viagemInfo, equip, ciclo, diaSel]);
   const minutosAbs = Math.round(abdominais.reduce((a, e) => a + e.series * (EXEC_I + e.desc), 0) / 60);
 
   const minutosEstimados = useMemo(
@@ -1209,8 +1256,35 @@ function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami }
     setDescanso({ fim: Date.now() + segundos * 1000, total: segundos, exercicio: nomeExercicio });
   };
 
-  // pré-preenche kg/reps com a última vez que cada exercício foi feito
+  // identifica "qual rotina está na tela" (modo, dia e exercícios) — só restauramos
+  // as séries marcadas se for exatamente a mesma rotina
+  const chaveSessao = useMemo(
+    () => [
+      viagem ? "v" : "n", diaSel,
+      ...exercicios.map((e) => `${e.nome}:${e.series}`), "|",
+      ...abdominais.map((e) => `${e.nome}:${e.series}`),
+    ].join("~"),
+    [viagem, diaSel, exercicios, abdominais]
+  );
+  chaveRef.current = chaveSessao;
+
+  const persistirSessoes = () => {
+    const logs = sessoesRef.current;
+    if (Object.keys(logs).length) store.set("gym:sessao", { data: hoje(), logs });
+    else store.delete("gym:sessao");
+  };
+  const guardarSessao = (novoLog) => {
+    const algumOk = Object.values(novoLog).some((arr) => (arr || []).some((x) => x?.ok));
+    if (algumOk) sessoesRef.current[chaveRef.current] = novoLog;
+    else delete sessoesRef.current[chaveRef.current];
+    persistirSessoes();
+  };
+
+  // pré-preenche kg/reps com a última vez que cada exercício foi feito —
+  // ou, se essa rotina já tinha séries marcadas hoje, restaura o que estava marcado
   useEffect(() => {
+    const salvaNaSessao = sessoesRef.current[chaveSessao];
+    if (salvaNaSessao) { setLog(salvaNaSessao); return; }
     const inicial = {};
     [...exercicios, ...abdominais].forEach((e) => {
       const ult = ultimos[e.nome];
@@ -1221,14 +1295,18 @@ function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami }
       });
     });
     setLog(inicial);
-  }, [exercicios, abdominais, ultimos]);
+  }, [chaveSessao, ultimos]);
 
-  const setSerie = (ex, i, campo, v) =>
-    setLog((s) => {
-      const arr = [...(s[ex] || [])];
-      arr[i] = { ...(arr[i] || { kg: "", reps: "", ok: false }), [campo]: v };
-      return { ...s, [ex]: arr };
-    });
+  logRef.current = log;
+  const setSerie = (ex, i, campo, v) => {
+    const base = logRef.current;
+    const arr = [...(base[ex] || [])];
+    arr[i] = { ...(arr[i] || { kg: "", reps: "", ok: false }), [campo]: v };
+    const novo = { ...base, [ex]: arr };
+    logRef.current = novo;
+    setLog(novo);
+    guardarSessao(novo);
+  };
 
   const volume = Object.values(log).flat().filter((s) => s?.ok).reduce((a, s) => a + (+s?.kg || 0) * (+s?.reps || 0), 0);
   const seriesFeitas = Object.values(log).flat().filter((s) => s?.ok).length;
@@ -1268,6 +1346,8 @@ function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami }
     if (!exs.length) return;
     const novo = { id: Date.now(), data: hoje(), grupo: viagem ? "viagem" : grupo, rotulo: viagem ? null : plano?.nome, ciclo, viagem, exercicios: exs, volume };
     const todos = [...treinos, novo];
+    delete sessoesRef.current[chaveSessao];   // treino concluído: não há mais nada em andamento
+    persistirSessoes();
     salvarTreinos(todos);
 
     // resumo de XP: compara o antes e o depois do histórico
@@ -2158,16 +2238,135 @@ function Peso({ perfil, pesos, salvarPesos, salvarPerfil }) {
 }
 
 /* ---------------------------------------------------------------
-   ABA PERFIL
+   ABA PERFIL — cards que abrem uma janela de edição (com Salvar)
 --------------------------------------------------------------- */
-function Perfil({ perfil, salvarPerfil, treinos, salvarTreinos, pesos, salvarPesos, cardios, salvarCardios }) {
-  const [p, setP] = useState(perfil);
+const CAMPOS_CARD = {
+  dados: ["nome", "idade", "peso", "altura"],
+  obj: ["nivel", "objetivo"],
+  tempo: ["minutosTreino", "descansoFixo", "ajusteDescanso"],
+  dias: ["dias", "ordem"],
+  ex: ["prefMaquina", "abdominais", "enfasePernas"],
+};
+const NOMES_NIVEL = { iniciante: "Iniciante", intermediario: "Intermediário", avancado: "Avançado" };
+const OPCOES_DESCANSO = [45, 60, 75, 90, 120, 150];
+
+// "Seg a Sex" quando os dias são seguidos; senão lista os dias
+function resumoDias(dias) {
+  const ord = ORDEM_SEMANA.filter((d) => dias.includes(d));
+  const idx = ord.map((d) => ORDEM_SEMANA.indexOf(d));
+  const seguidos = idx.every((v, i) => i === 0 || v === idx[i - 1] + 1);
+  if (ord.length >= 3 && seguidos) return `${DIAS[ord[0]]} a ${DIAS[ord[ord.length - 1]]}`;
+  return ord.map((d) => DIAS[d]).join(" · ");
+}
+
+// janela que sobe de baixo; o corpo rola e os botões ficam sempre visíveis
+function Sheet({ titulo, onFechar, onSalvar, erro, soFechar, children }) {
+  useEffect(() => {
+    const anterior = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const esc = (e) => { if (e.key === "Escape") onFechar(); };
+    window.addEventListener("keydown", esc);
+    return () => { document.body.style.overflow = anterior; window.removeEventListener("keydown", esc); };
+  }, []);
+  return (
+    <div className="sheet-bd" onClick={onFechar}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={titulo} onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-grip" />
+        <div className="row" style={{ marginBottom: 14 }}>
+          <h2 className="disp" style={{ fontSize: 21 }}>{titulo}</h2>
+          <button className="btn btn-sm" style={{ padding: 7 }} onClick={onFechar} aria-label="Fechar"><X size={16} /></button>
+        </div>
+        <div className="sheet-body">{children}</div>
+        {erro && <div role="alert" style={{ color: C.p25, fontSize: 12.5, marginTop: 12, lineHeight: 1.5 }}>{erro}</div>}
+        <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+          {soFechar ? (
+            <button className="btn btn-p" style={{ flex: 1 }} onClick={onFechar}>Fechar</button>
+          ) : (
+            <>
+              <button className="btn" style={{ flex: 1 }} onClick={onFechar}>Cancelar</button>
+              <button className="btn btn-p" style={{ flex: 1 }} onClick={onSalvar}>Salvar</button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// interruptor no estilo verde (título roxo ligado / cinza desligado)
+function Interruptor({ ligado, onClick, Icone, titulo, desc }) {
+  return (
+    <button className="banner" onClick={onClick}
+      style={{
+        width: "100%", marginTop: 10, cursor: "pointer", textAlign: "left", color: "inherit", fontFamily: "inherit",
+        background: ligado ? "rgba(23,146,91,.12)" : C.bg2,
+        border: `1px solid ${ligado ? C.p10 : C.line}`,
+      }}>
+      <Icone size={18} color={ligado ? C.p10 : C.mut} />
+      <div style={{ flex: 1 }}>
+        <div style={{ fontSize: 14, fontWeight: 600, color: ligado ? C.travel : C.mut }}>{titulo}</div>
+        <div style={{ fontSize: 12, color: C.mut, marginTop: 2 }}>{desc}</div>
+      </div>
+      <div style={{ width: 38, height: 22, borderRadius: 99, background: ligado ? C.p10 : C.line, position: "relative", flexShrink: 0 }}>
+        <div style={{
+          position: "absolute", top: 3, left: ligado ? 19 : 3, width: 16, height: 16,
+          borderRadius: 99, background: ligado ? "#0B3D26" : C.mut, transition: ".2s",
+        }} />
+      </div>
+    </button>
+  );
+}
+
+function Perfil({ perfil, salvarPerfil, treinos, salvarTreinos, pesos, salvarPesos, cardios, salvarCardios, gami }) {
+  const p = perfil;
+  const [aberto, setAberto] = useState(null);   // qual card está aberto
+  const [d, setD] = useState(null);             // rascunho: só vale ao tocar em Salvar
+  const [erro, setErro] = useState(null);
   const [confirmar, setConfirmar] = useState(false);
   const [pendente, setPendente] = useState(null);
   const [msgBackup, setMsgBackup] = useState(null);
+  const [msgRenovar, setMsgRenovar] = useState(null);
   const arquivoRef = useRef(null);
-  const set = (k, v) => { const n = { ...p, [k]: v }; setP(n); salvarPerfil(n); };
 
+  const abrir = (k) => {
+    const rascunho = {};
+    (CAMPOS_CARD[k] || []).forEach((c) => { rascunho[c] = perfil[c]; });
+    if (k === "dados") {
+      rascunho.idade = String(perfil.idade ?? "");
+      rascunho.peso = String(perfil.peso ?? "");
+      rascunho.altura = String(perfil.altura ?? "");
+    }
+    if (k === "tempo") {
+      rascunho.minutosTreino = perfil.minutosTreino || 30;
+      rascunho.descansoFixo = perfil.descansoFixo || null;
+      rascunho.ajusteDescanso = perfil.ajusteDescanso || 0;
+    }
+    setD(rascunho); setErro(null); setMsgRenovar(null); setAberto(k);
+  };
+  const fechar = () => {
+    setAberto(null); setD(null); setErro(null);
+    setConfirmar(false); setPendente(null); setMsgBackup(null); setMsgRenovar(null);
+  };
+  const dd = (k, v) => { setD((x) => ({ ...x, [k]: v })); setErro(null); };
+
+  const salvar = () => {
+    let novo = { ...d };
+    if (aberto === "dados") {
+      const nome = String(d.nome || "").trim();
+      const idade = parseInt(d.idade, 10);
+      const peso = parseFloat(String(d.peso).replace(",", "."));
+      const altura = parseInt(d.altura, 10);
+      if (!nome) return setErro("Informe seu nome.");
+      if (!(idade >= 12 && idade <= 100)) return setErro("A idade deve ficar entre 12 e 100 anos.");
+      if (!(peso >= 30 && peso <= 300)) return setErro("O peso deve ficar entre 30 e 300 kg.");
+      if (!(altura >= 120 && altura <= 230)) return setErro("A altura deve ficar entre 120 e 230 cm.");
+      novo = { nome, idade, peso, altura };
+    }
+    salvarPerfil({ ...perfil, ...novo });
+    fechar();
+  };
+
+  /* ---------- backup ---------- */
   const exportarBackup = () => {
     const dados = { versao: 1, exportadoEm: new Date().toISOString(), perfil: p, treinos, pesos, cardios };
     const blob = new Blob([JSON.stringify(dados, null, 2)], { type: "application/json" });
@@ -2206,7 +2405,6 @@ function Perfil({ perfil, salvarPerfil, treinos, salvarTreinos, pesos, salvarPes
   const confirmarImportacao = () => {
     if (!pendente) return;
     salvarPerfil(pendente.perfil || null);
-    setP(pendente.perfil || p);
     salvarTreinos(pendente.treinos || []);
     salvarPesos(pendente.pesos || []);
     salvarCardios(pendente.cardios || []);
@@ -2214,269 +2412,311 @@ function Perfil({ perfil, salvarPerfil, treinos, salvarTreinos, pesos, salvarPes
     setMsgBackup({ ok: true, texto: "Backup importado com sucesso." });
   };
 
+  /* ---------- dias e ordem (sobre o rascunho) ---------- */
   const mover = (i, dir) => {
-    const o = [...p.ordem];
+    const o = [...d.ordem];
     const j = i + dir;
     if (j < 0 || j >= o.length) return;
     [o[i], o[j]] = [o[j], o[i]];
-    set("ordem", o);
+    dd("ordem", o);
+  };
+  const toggleDia = (dia) => {
+    const tem = d.dias.includes(dia);
+    if (tem && d.dias.length > 1) dd("dias", d.dias.filter((x) => x !== dia));
+    else if (!tem) dd("dias", [...d.dias, dia].sort((a, b) => a - b));
   };
 
-  const toggleDia = (d) => {
-    const tem = p.dias.includes(d);
-    if (tem && p.dias.length > 1) set("dias", p.dias.filter((x) => x !== d));
-    else if (!tem) set("dias", [...p.dias, d].sort((a, b) => a - b));
+  /* ---------- resumos dos cards ---------- */
+  const descansoResumo = p.descansoFixo
+    ? `descanso ${p.descansoFixo}s`
+    : p.ajusteDescanso ? `descanso auto ${p.ajusteDescanso > 0 ? "+" : ""}${p.ajusteDescanso}s` : "descanso automático";
+  const cards = [
+    { k: "dados", nome: "Dados pessoais", Icone: User, cor: C.p20, l1: `${p.idade} anos · ${nfmt(p.peso)} kg`, l2: `${p.altura} cm` },
+    { k: "obj", nome: "Objetivo e nível", Icone: Target, cor: C.p25, l1: OBJETIVOS[p.objetivo]?.label || "—", l2: NOMES_NIVEL[p.nivel] || "—" },
+    { k: "tempo", nome: "Tempos", Icone: Clock, cor: C.p15, l1: `${p.minutosTreino || 30} min de treino`, l2: descansoResumo },
+    { k: "dias", nome: "Dias e ordem", Icone: Calendar, cor: C.p10, l1: `${p.dias.length} ${p.dias.length === 1 ? "dia" : "dias"} por semana`, l2: resumoDias(p.dias) },
+    { k: "ex", nome: "Exercícios", Icone: Dumbbell, cor: C.travel, l1: p.prefMaquina !== false ? "Máquinas guiadas" : "Máquinas e livres", l2: p.abdominais !== false ? "com abdominais" : "sem abdominais" },
+    { k: "bk", nome: "Dados e backup", Icone: Database, cor: C.p5, l1: "Exportar, importar", l2: "e apagar" },
+  ];
+
+  const TITULOS = {
+    dados: "Dados pessoais", obj: "Objetivo e nível", tempo: "Tempos",
+    dias: "Dias e ordem", ex: "Exercícios", bk: "Dados e backup",
   };
 
   return (
     <div className="wrap" style={{ paddingTop: 26, paddingBottom: 20 }}>
-      <h1 className="disp" style={{ fontSize: 27 }}>Perfil</h1>
+      <div className="eyebrow">Perfil</div>
+      <h1 className="disp" style={{ fontSize: 27, marginTop: 5 }}>Olá, {p.nome}</h1>
 
-      <div style={{ marginTop: 16 }}>
-        <Campo label="Nome">
-          <input className="f" style={{ fontFamily: "'IBM Plex Sans', sans-serif" }} value={p.nome}
-            onChange={(e) => set("nome", e.target.value)} />
-        </Campo>
-      </div>
-
-      <div className="grid3" style={{ marginTop: 16 }}>
-        <Campo label="Idade">
-          <input className="f mono" inputMode="numeric" value={p.idade}
-            onChange={(e) => set("idade", +e.target.value.replace(/\D/g, "") || 0)} />
-        </Campo>
-        <Campo label="Peso">
-          <input className="f mono" inputMode="decimal" value={p.peso}
-            onChange={(e) => set("peso", +e.target.value.replace(",", ".") || 0)} />
-        </Campo>
-        <Campo label="Altura">
-          <input className="f mono" inputMode="numeric" value={p.altura}
-            onChange={(e) => set("altura", +e.target.value.replace(/\D/g, "") || 0)} />
-        </Campo>
-      </div>
-
-      <div style={{ marginTop: 16 }}>
-        <div className="eyebrow" style={{ marginBottom: 8 }}>Experiência</div>
-        <div style={{ display: "flex", gap: 7 }}>
-          {[["iniciante", "Iniciante"], ["intermediario", "Intermediário"], ["avancado", "Avançado"]].map(([v, l]) => (
-            <button key={v} className="chip" style={{ flex: 1 }} data-on={p.nivel === v ? 1 : 0} onClick={() => set("nivel", v)}>{l}</button>
-          ))}
-        </div>
-      </div>
-
-      <div style={{ marginTop: 16 }}>
-        <div className="eyebrow" style={{ marginBottom: 8 }}>Objetivo</div>
-        <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-          {LISTA_OBJETIVOS.map(([v, l]) => (
-            <button key={v} className="chip" data-on={p.objetivo === v ? 1 : 0} onClick={() => set("objetivo", v)}>{l}</button>
-          ))}
-        </div>
-        <div style={{ fontSize: 12, color: C.mut, marginTop: 8, lineHeight: 1.5 }}>
-          {OBJETIVOS[p.objetivo]?.resumo}
-        </div>
-      </div>
-
-      <div style={{ marginTop: 16 }}>
-        <div className="eyebrow" style={{ marginBottom: 8 }}>Tempo disponível para musculação</div>
-        <div style={{ display: "flex", gap: 7 }}>
-          {[20, 30, 45, 60].map((m) => (
-            <button key={m} className="chip" style={{ flex: 1 }} data-on={(p.minutosTreino || 30) === m ? 1 : 0}
-              onClick={() => set("minutosTreino", m)}>{m} min</button>
-          ))}
-        </div>
-      </div>
-
-      <div style={{ marginTop: 16 }}>
-        <div className="eyebrow" style={{ marginBottom: 8 }}>Ajuste no descanso entre séries</div>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {[-15, 0, 15, 30, 60].map((v) => (
-            <button key={v} className="chip" data-on={(p.ajusteDescanso || 0) === v ? 1 : 0}
-              onClick={() => set("ajusteDescanso", v)}>
-              {v === 0 ? "Padrão" : v > 0 ? `+${v}s` : `${v}s`}
-            </button>
-          ))}
-        </div>
-        <div style={{ fontSize: 12, color: C.mut, marginTop: 8, lineHeight: 1.5 }}>
-          Soma ou desconta segundos do descanso sugerido em todo exercício, sem mexer no cálculo de reps e séries.
-        </div>
-      </div>
-
-      <button className="banner" onClick={() => set("prefMaquina", p.prefMaquina === false)}
-        style={{
-          width: "100%", marginTop: 16, cursor: "pointer", textAlign: "left",
-          background: p.prefMaquina !== false ? "rgba(23,146,91,.12)" : C.bg2,
-          border: `1px solid ${p.prefMaquina !== false ? C.p10 : C.line}`,
-        }}>
-        <Dumbbell size={18} color={p.prefMaquina !== false ? C.p10 : C.mut} />
-        <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 14, fontWeight: 600, color: p.prefMaquina !== false ? C.travel : C.mut }}>Priorizar aparelhos guiados</div>
-          <div style={{ fontSize: 12, color: C.mut, marginTop: 2 }}>
-            Menos halteres e barra livre, mais máquina — só sai da máquina se faltar opção
+      <div className="card" style={{ marginTop: 14, padding: "12px 14px", display: "flex", alignItems: "center", gap: 12 }}>
+        <Anilha cor={gami.nivel.atual.cor} size={46} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 14, fontWeight: 600 }}>{gami.nivel.atual.nome}</div>
+          <div className="mono" style={{ fontSize: 12, color: C.mut, marginTop: 2 }}>
+            {nfmt(gami.xp)} XP · {gami.streak.atual} {gami.streak.atual === 1 ? "semana seguida" : "semanas seguidas"}
           </div>
         </div>
-        <div style={{ width: 38, height: 22, borderRadius: 99, background: p.prefMaquina !== false ? C.p10 : C.line, position: "relative", flexShrink: 0 }}>
-          <div style={{
-            position: "absolute", top: 3, left: p.prefMaquina !== false ? 19 : 3, width: 16, height: 16,
-            borderRadius: 99, background: p.prefMaquina !== false ? "#0B3D26" : C.mut, transition: ".2s",
-          }} />
-        </div>
-      </button>
-
-      <div style={{ marginTop: 16 }}>
-        <div className="eyebrow" style={{ marginBottom: 8 }}>Ênfase em pernas</div>
-        <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-          {[
-            ["padrao", "Padrão"],
-            ["gluteo", "Mais glúteo"],
-            ["quad_posterior", "Mais quadríceps/posterior"],
-          ].map(([v, l]) => (
-            <button key={v} className="chip" data-on={(p.enfasePernas || "padrao") === v ? 1 : 0}
-              onClick={() => set("enfasePernas", v)}>{l}</button>
-          ))}
-        </div>
-        <div style={{ fontSize: 12, color: C.mut, marginTop: 8, lineHeight: 1.5 }}>
-          {(p.enfasePernas || "padrao") === "gluteo"
-            ? "Prioriza hip thrust, afundo e cadeira abdutora. A Smart Fit tem poucos aparelhos dedicados a glúteo, então às vezes ainda entra algo genérico pra completar."
-            : (p.enfasePernas || "padrao") === "quad_posterior"
-            ? "Prioriza leg press, hack, agachamento, extensora, flexora e stiff — é onde a Smart Fit tem mais opção de aparelho."
-            : "Mistura equilibrada entre quadríceps, posterior e glúteo, sem favorecer nenhum."}
-        </div>
       </div>
 
-      <div style={{ marginTop: 16 }}>
-        <div className="eyebrow" style={{ marginBottom: 8 }}>Dias de treino ({p.dias.length} por semana)</div>
-        <div style={{ display: "flex", gap: 6 }}>
-          {DIAS.map((d, i) => (
-            <button key={i} className="chip" style={{ flex: 1, padding: "9px 0" }}
-              data-on={p.dias.includes(i) ? 1 : 0} onClick={() => toggleDia(i)}>{d}</button>
-          ))}
-        </div>
-        <div style={{ fontSize: 12, color: C.mut, marginTop: 8, lineHeight: 1.6 }}>
-          {p.dias.length >= 5
-            ? "Um grupo muscular por dia, na ordem abaixo."
-            : `Divisão automática: ${SPLITS_CURTOS[p.dias.length].map((x) => x.nome).join(" · ")}.`}
-          {p.dias.length >= 6 && " Os primeiros grupos se repetem na semana — mantenha ao menos 1 dia de descanso."}
-          {p.dias.length <= 2 && " Com poucos dias cada treino cobre mais músculos; considere aumentar o tempo disponível."}
-        </div>
-      </div>
-
-      <button className="banner" onClick={() => set("abdominais", p.abdominais === false)}
-        style={{
-          width: "100%", marginTop: 16, cursor: "pointer", textAlign: "left",
-          background: p.abdominais !== false ? "rgba(23,146,91,.12)" : C.bg2,
-          border: `1px solid ${p.abdominais !== false ? C.p10 : C.line}`,
-        }}>
-        <Activity size={18} color={p.abdominais !== false ? C.p10 : C.mut} />
-        <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 14, fontWeight: 600, color: p.abdominais !== false ? C.travel : C.mut }}>Abdominais no fim do treino</div>
-          <div style={{ fontSize: 12, color: C.mut, marginTop: 2 }}>
-            Mini rotina opcional de 3 exercícios, que você abre só se quiser
-          </div>
-        </div>
-        <div style={{ width: 38, height: 22, borderRadius: 99, background: p.abdominais !== false ? C.p10 : C.line, position: "relative", flexShrink: 0 }}>
-          <div style={{
-            position: "absolute", top: 3, left: p.abdominais !== false ? 19 : 3, width: 16, height: 16,
-            borderRadius: 99, background: p.abdominais !== false ? "#0B3D26" : C.mut, transition: ".2s",
-          }} />
-        </div>
-      </button>
-
-      <div style={{ marginTop: 16 }}>
-        <div className="eyebrow" style={{ marginBottom: 8 }}>Ordem dos grupos musculares</div>
-        {p.dias.length < 5 && (
-          <div style={{ fontSize: 12, color: C.mut, marginBottom: 8, lineHeight: 1.5 }}>
-            Com menos de 5 dias a divisão é automática; esta ordem vale para o modo viagem.
-          </div>
-        )}
-        <div className="card">
-          {p.ordem.map((g, i) => (
-            <div key={g} className="ex" style={{ padding: "11px 13px", display: "flex", alignItems: "center", gap: 11 }}>
-              <div style={{ width: 6, height: 24, borderRadius: 3, background: GRUPOS[g].cor }} />
-              <div className="mono" style={{ fontSize: 11, color: C.mut, width: 30 }}>
-                {(() => {
-                  const dia = Object.entries(montarSplit(p.dias, p.ordem)).find(([, pl]) => pl.grupos.length === 1 && pl.grupos[0] === g && pl.repeticao === 0)?.[0];
-                  return dia !== undefined ? DIAS[dia] : "—";
-                })()}
-              </div>
-              <div style={{ flex: 1, fontSize: 14, fontWeight: 600 }}>{GRUPOS[g].nome}</div>
-              <button className="btn btn-sm" style={{ padding: "5px 9px" }} onClick={() => mover(i, -1)} aria-label="Subir">↑</button>
-              <button className="btn btn-sm" style={{ padding: "5px 9px" }} onClick={() => mover(i, 1)} aria-label="Descer">↓</button>
+      <div className="grid2" style={{ marginTop: 14 }}>
+        {cards.map(({ k, nome, Icone, cor, l1, l2 }) => (
+          <button key={k} className="card perfil-card" onClick={() => abrir(k)}>
+            <div style={{
+              width: 40, height: 40, borderRadius: "50%", margin: "0 auto",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              background: `color-mix(in srgb, ${cor} 18%, transparent)`,
+            }}>
+              <Icone size={20} color={cor} />
             </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="card" style={{ marginTop: 18, padding: 14 }}>
-        <div style={{ fontSize: 14, fontWeight: 600 }}>Renovar exercícios</div>
-        <div style={{ fontSize: 13, color: C.mut, marginTop: 5, lineHeight: 1.5 }}>
-          A rotina troca sozinha a cada 4 semanas. Toque abaixo para trocar antes disso.
-        </div>
-        <button className="btn btn-full" style={{ marginTop: 11 }}
-          onClick={() => salvarPerfil({ ...p, ciclosExtras: (p.ciclosExtras || 0) + 1 })}>
-          <RefreshCw size={15} /> Avançar para o próximo ciclo
-        </button>
-      </div>
-
-      <div className="card" style={{ marginTop: 12, padding: 14 }}>
-        <div style={{ fontSize: 14, fontWeight: 600 }}>Backup</div>
-        <div style={{ fontSize: 13, color: C.mut, marginTop: 5, lineHeight: 1.5 }}>
-          Seus dados ficam só neste celular. Exporte de vez em quando — principalmente antes de trocar de aparelho.
-        </div>
-        <div style={{ display: "flex", gap: 8, marginTop: 11 }}>
-          <button className="btn" style={{ flex: 1 }} onClick={exportarBackup}>
-            <Download size={15} /> Exportar
+            <div style={{ fontSize: 13, fontWeight: 600, marginTop: 9, lineHeight: 1.2 }}>{nome}</div>
+            <div className="mono" style={{ fontSize: 11, color: C.mut, marginTop: 5, lineHeight: 1.4 }}>
+              {l1}<br />{l2}
+            </div>
           </button>
-          <button className="btn" style={{ flex: 1 }} onClick={() => arquivoRef.current?.click()}>
-            <Upload size={15} /> Importar
-          </button>
-          <input ref={arquivoRef} type="file" accept="application/json" style={{ display: "none" }} onChange={selecionarArquivo} />
-        </div>
-        {msgBackup && (
-          <div style={{ fontSize: 12, color: msgBackup.ok ? C.p10 : C.p25, marginTop: 10, lineHeight: 1.5 }}>
-            {msgBackup.texto}
-          </div>
-        )}
+        ))}
       </div>
 
-      {pendente && (
-        <div className="card" style={{ marginTop: 12, padding: 14, borderColor: C.p15 }}>
-          <div style={{ fontSize: 14, fontWeight: 600 }}>Confirmar importação</div>
-          <div style={{ fontSize: 13, color: C.mut, marginTop: 5, lineHeight: 1.5 }}>
-            Isso substitui TODOS os dados deste celular pelos do arquivo — {pendente.treinos?.length || 0} treinos,
-            {" "}{pendente.pesos?.length || 0} registros de peso e {pendente.cardios?.length || 0} de cardio.
-            {pendente.exportadoEm && ` Exportado em ${new Date(pendente.exportadoEm).toLocaleDateString("pt-BR")}.`}
-          </div>
-          <div style={{ display: "flex", gap: 8, marginTop: 11 }}>
-            <button className="btn" style={{ flex: 1 }} onClick={() => setPendente(null)}>Cancelar</button>
-            <button className="btn" style={{ flex: 1, background: C.p15, borderColor: C.p15, color: "#1A1400" }}
-              onClick={confirmarImportacao}>
-              Substituir dados
-            </button>
-          </div>
-        </div>
+      <div style={{ textAlign: "center", fontSize: 12.5, color: C.mut, marginTop: 20, lineHeight: 1.8 }}>
+        <a href="/aviso-saude.html" target="_blank" rel="noopener noreferrer" style={{ color: C.mut }}>Aviso de saúde</a>
+        {"  ·  "}
+        <a href="/privacidade.html" target="_blank" rel="noopener noreferrer" style={{ color: C.mut }}>Política de privacidade</a>
+      </div>
+
+      {/* ---------- janelas de edição ---------- */}
+      {aberto && d && aberto !== "bk" && (
+        <Sheet titulo={TITULOS[aberto]} onFechar={fechar} onSalvar={salvar} erro={erro}>
+          {aberto === "dados" && (
+            <>
+              <Campo label="Nome">
+                <input className="f" style={{ fontFamily: "'IBM Plex Sans', sans-serif" }} value={d.nome || ""}
+                  onChange={(e) => dd("nome", e.target.value)} />
+              </Campo>
+              <div className="grid2" style={{ marginTop: 14 }}>
+                <Campo label="Idade">
+                  <input className="f mono" inputMode="numeric" value={d.idade}
+                    onChange={(e) => dd("idade", e.target.value.replace(/\D/g, ""))} />
+                </Campo>
+                <Campo label="Peso (kg)">
+                  <input className="f mono" inputMode="decimal" value={d.peso}
+                    onChange={(e) => dd("peso", e.target.value.replace(/[^\d.,]/g, ""))} />
+                </Campo>
+              </div>
+              <div style={{ marginTop: 14 }}>
+                <Campo label="Altura (cm)">
+                  <input className="f mono" inputMode="numeric" value={d.altura}
+                    onChange={(e) => dd("altura", e.target.value.replace(/\D/g, ""))} />
+                </Campo>
+              </div>
+              <div style={{ fontSize: 12, color: C.mut, marginTop: 10, lineHeight: 1.5 }}>
+                Usados para adaptar as rotinas e estimar o gasto de calorias.
+              </div>
+            </>
+          )}
+
+          {aberto === "obj" && (
+            <>
+              <div className="eyebrow" style={{ marginBottom: 8 }}>Experiência</div>
+              <div style={{ display: "flex", gap: 7 }}>
+                {Object.entries(NOMES_NIVEL).map(([v, l]) => (
+                  <button key={v} className="chip" style={{ flex: 1 }} data-on={d.nivel === v ? 1 : 0} onClick={() => dd("nivel", v)}>{l}</button>
+                ))}
+              </div>
+              <div className="eyebrow" style={{ marginTop: 18, marginBottom: 8 }}>Objetivo</div>
+              <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
+                {LISTA_OBJETIVOS.map(([v, l]) => (
+                  <button key={v} className="chip" data-on={d.objetivo === v ? 1 : 0} onClick={() => dd("objetivo", v)}>{l}</button>
+                ))}
+              </div>
+              <div style={{ fontSize: 12, color: C.mut, marginTop: 10, lineHeight: 1.5 }}>
+                {OBJETIVOS[d.objetivo]?.resumo}
+              </div>
+            </>
+          )}
+
+          {aberto === "tempo" && (
+            <>
+              <div className="eyebrow" style={{ marginBottom: 8 }}>Tempo disponível para musculação</div>
+              <div style={{ display: "flex", gap: 7 }}>
+                {[20, 30, 45, 60].map((m) => (
+                  <button key={m} className="chip" style={{ flex: 1 }} data-on={d.minutosTreino === m ? 1 : 0}
+                    onClick={() => dd("minutosTreino", m)}>{m} min</button>
+                ))}
+              </div>
+
+              <div className="eyebrow" style={{ marginTop: 18, marginBottom: 8 }}>Descanso entre séries</div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button className="chip" data-on={!d.descansoFixo ? 1 : 0}
+                  onClick={() => { dd("descansoFixo", null); dd("ajusteDescanso", 0); }}>Automático</button>
+                {OPCOES_DESCANSO.map((v) => (
+                  <button key={v} className="chip" data-on={d.descansoFixo === v ? 1 : 0}
+                    onClick={() => { dd("descansoFixo", v); dd("ajusteDescanso", 0); }}>{v}s</button>
+                ))}
+              </div>
+              <div style={{ fontSize: 12, color: C.mut, marginTop: 10, lineHeight: 1.5 }}>
+                {d.descansoFixo
+                  ? `Todos os exercícios descansam ${d.descansoFixo}s (abdominais, no máximo 45s). Descansos mais longos reduzem quantos exercícios cabem no seu tempo.`
+                  : "Cada exercício tem o seu: os compostos descansam mais que os isolados, conforme seu objetivo e sua idade."}
+              </div>
+              {!d.descansoFixo && d.ajusteDescanso !== 0 && (
+                <div style={{ fontSize: 12, color: C.p15, marginTop: 8, lineHeight: 1.5 }}>
+                  Você tem um ajuste de {d.ajusteDescanso > 0 ? "+" : ""}{d.ajusteDescanso}s sobre o automático. Toque em Automático para removê-lo.
+                </div>
+              )}
+            </>
+          )}
+
+          {aberto === "dias" && (
+            <>
+              <div className="eyebrow" style={{ marginBottom: 8 }}>Dias de treino ({d.dias.length} por semana)</div>
+              <div style={{ display: "flex", gap: 6 }}>
+                {DIAS.map((nome, i) => (
+                  <button key={i} className="chip" style={{ flex: 1, padding: "9px 0" }}
+                    data-on={d.dias.includes(i) ? 1 : 0} onClick={() => toggleDia(i)}>{nome}</button>
+                ))}
+              </div>
+              <div style={{ fontSize: 12, color: C.mut, marginTop: 8, lineHeight: 1.6 }}>
+                {d.dias.length >= 5
+                  ? "Um grupo muscular por dia, na ordem abaixo."
+                  : `Divisão automática: ${SPLITS_CURTOS[d.dias.length].map((x) => x.nome).join(" · ")}.`}
+                {d.dias.length >= 6 && " Os primeiros grupos se repetem na semana — mantenha ao menos 1 dia de descanso."}
+                {d.dias.length <= 2 && " Com poucos dias cada treino cobre mais músculos; considere aumentar o tempo disponível."}
+              </div>
+
+              <div className="eyebrow" style={{ marginTop: 18, marginBottom: 8 }}>Ordem dos grupos musculares</div>
+              {d.dias.length < 5 && (
+                <div style={{ fontSize: 12, color: C.mut, marginBottom: 8, lineHeight: 1.5 }}>
+                  Com menos de 5 dias a divisão é automática; esta ordem vale para o modo viagem.
+                </div>
+              )}
+              <div className="card">
+                {d.ordem.map((g, i) => (
+                  <div key={g} className="ex" style={{ padding: "11px 13px", display: "flex", alignItems: "center", gap: 11 }}>
+                    <div style={{ width: 6, height: 24, borderRadius: 3, background: GRUPOS[g].cor }} />
+                    <div className="mono" style={{ fontSize: 11, color: C.mut, width: 30 }}>
+                      {(() => {
+                        const dia = Object.entries(montarSplit(d.dias, d.ordem)).find(([, pl]) => pl.grupos.length === 1 && pl.grupos[0] === g && pl.repeticao === 0)?.[0];
+                        return dia !== undefined ? DIAS[dia] : "—";
+                      })()}
+                    </div>
+                    <div style={{ flex: 1, fontSize: 14, fontWeight: 600 }}>{GRUPOS[g].nome}</div>
+                    <button className="btn btn-sm" style={{ padding: "5px 9px" }} onClick={() => mover(i, -1)} aria-label="Subir">↑</button>
+                    <button className="btn btn-sm" style={{ padding: "5px 9px" }} onClick={() => mover(i, 1)} aria-label="Descer">↓</button>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {aberto === "ex" && (
+            <>
+              <Interruptor ligado={d.prefMaquina !== false} onClick={() => dd("prefMaquina", d.prefMaquina === false)}
+                Icone={Dumbbell} titulo="Priorizar aparelhos guiados"
+                desc="Menos halteres e barra livre, mais máquina — só sai da máquina se faltar opção" />
+              <Interruptor ligado={d.abdominais !== false} onClick={() => dd("abdominais", d.abdominais === false)}
+                Icone={Activity} titulo="Abdominais no fim do treino"
+                desc="Mini rotina opcional de 3 exercícios, que você abre só se quiser" />
+
+              <div className="eyebrow" style={{ marginTop: 18, marginBottom: 8 }}>Ênfase em pernas</div>
+              <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
+                {[
+                  ["padrao", "Padrão"],
+                  ["gluteo", "Mais glúteo"],
+                  ["quad_posterior", "Mais quadríceps/posterior"],
+                ].map(([v, l]) => (
+                  <button key={v} className="chip" data-on={(d.enfasePernas || "padrao") === v ? 1 : 0}
+                    onClick={() => dd("enfasePernas", v)}>{l}</button>
+                ))}
+              </div>
+              <div style={{ fontSize: 12, color: C.mut, marginTop: 8, lineHeight: 1.5 }}>
+                {(d.enfasePernas || "padrao") === "gluteo"
+                  ? "Prioriza hip thrust, afundo e cadeira abdutora. Academias com máquinas guiadas costumam ter poucos aparelhos dedicados a glúteo, então às vezes ainda entra algo genérico pra completar."
+                  : (d.enfasePernas || "padrao") === "quad_posterior"
+                  ? "Prioriza leg press, hack, agachamento, extensora, flexora e stiff — é onde as academias com máquinas guiadas têm mais opção de aparelho."
+                  : "Mistura equilibrada entre quadríceps, posterior e glúteo, sem favorecer nenhum."}
+              </div>
+
+              <div className="eyebrow" style={{ marginTop: 18, marginBottom: 8 }}>Renovar exercícios</div>
+              <div style={{ fontSize: 12.5, color: C.mut, lineHeight: 1.5 }}>
+                A rotina troca sozinha a cada 4 semanas. Toque abaixo para trocar antes disso (vale na hora, sem precisar salvar).
+              </div>
+              <button className="btn btn-full" style={{ marginTop: 10 }}
+                onClick={() => {
+                  salvarPerfil({ ...perfil, ciclosExtras: (perfil.ciclosExtras || 0) + 1 });
+                  setMsgRenovar("Exercícios renovados — veja na aba Treino.");
+                }}>
+                <RefreshCw size={15} /> Avançar para o próximo ciclo
+              </button>
+              {msgRenovar && <div style={{ fontSize: 12, color: C.p10, marginTop: 8 }}>{msgRenovar}</div>}
+            </>
+          )}
+        </Sheet>
       )}
 
-      <div className="card" style={{ marginTop: 12, padding: 14, borderColor: confirmar ? C.p25 : C.line }}>
-        <div style={{ fontSize: 14, fontWeight: 600 }}>Apagar todos os dados</div>
-        <div style={{ fontSize: 13, color: C.mut, marginTop: 5, lineHeight: 1.5 }}>
-          {confirmar ? "Isso apaga perfil, treinos e pesos. Não dá para desfazer." : "Recomeça do zero, incluindo histórico."}
-        </div>
-        {confirmar ? (
-          <div style={{ display: "flex", gap: 8, marginTop: 11 }}>
-            <button className="btn" style={{ flex: 1 }} onClick={() => setConfirmar(false)}>Cancelar</button>
-            <button className="btn" style={{ flex: 1, background: C.p25, borderColor: C.p25, color: "#fff" }}
-              onClick={async () => {
-                salvarTreinos([]); salvarPesos([]); salvarCardios([]); salvarPerfil(null);
-                await store.delete("gym:perfil");
-              }}>
-              Apagar tudo
-            </button>
+      {aberto === "bk" && (
+        <Sheet titulo={TITULOS.bk} onFechar={fechar} soFechar>
+          <div style={{ fontSize: 13, color: C.mut, lineHeight: 1.5 }}>
+            Seus dados ficam só neste celular. Exporte de vez em quando — principalmente antes de trocar de aparelho.
           </div>
-        ) : (
-          <button className="btn btn-full" style={{ marginTop: 11 }} onClick={() => setConfirmar(true)}>
-            <Trash2 size={15} /> Apagar dados
-          </button>
-        )}
-      </div>
+          <div style={{ display: "flex", gap: 8, marginTop: 11 }}>
+            <button className="btn" style={{ flex: 1 }} onClick={exportarBackup}>
+              <Download size={15} /> Exportar
+            </button>
+            <button className="btn" style={{ flex: 1 }} onClick={() => arquivoRef.current?.click()}>
+              <Upload size={15} /> Importar
+            </button>
+            <input ref={arquivoRef} type="file" accept="application/json" style={{ display: "none" }} onChange={selecionarArquivo} />
+          </div>
+          {msgBackup && (
+            <div style={{ fontSize: 12, color: msgBackup.ok ? C.p10 : C.p25, marginTop: 10, lineHeight: 1.5 }}>
+              {msgBackup.texto}
+            </div>
+          )}
+
+          {pendente && (
+            <div className="card" style={{ marginTop: 14, padding: 14, borderColor: C.p15 }}>
+              <div style={{ fontSize: 14, fontWeight: 600 }}>Confirmar importação</div>
+              <div style={{ fontSize: 13, color: C.mut, marginTop: 5, lineHeight: 1.5 }}>
+                Isso substitui TODOS os dados deste celular pelos do arquivo — {pendente.treinos?.length || 0} treinos,
+                {" "}{pendente.pesos?.length || 0} registros de peso e {pendente.cardios?.length || 0} de cardio.
+                {pendente.exportadoEm && ` Exportado em ${new Date(pendente.exportadoEm).toLocaleDateString("pt-BR")}.`}
+              </div>
+              <div style={{ display: "flex", gap: 8, marginTop: 11 }}>
+                <button className="btn" style={{ flex: 1 }} onClick={() => setPendente(null)}>Cancelar</button>
+                <button className="btn" style={{ flex: 1, background: C.p15, borderColor: C.p15, color: "#1A1400" }}
+                  onClick={confirmarImportacao}>
+                  Substituir dados
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="eyebrow" style={{ marginTop: 22, marginBottom: 8 }}>Zona de risco</div>
+          <div className="card" style={{ padding: 14, borderColor: confirmar ? C.p25 : C.line }}>
+            <div style={{ fontSize: 14, fontWeight: 600 }}>Apagar todos os dados</div>
+            <div style={{ fontSize: 13, color: C.mut, marginTop: 5, lineHeight: 1.5 }}>
+              {confirmar ? "Isso apaga perfil, treinos, cardio e pesos. Não dá para desfazer." : "Recomeça do zero, incluindo histórico."}
+            </div>
+            {confirmar ? (
+              <div style={{ display: "flex", gap: 8, marginTop: 11 }}>
+                <button className="btn" style={{ flex: 1 }} onClick={() => setConfirmar(false)}>Cancelar</button>
+                <button className="btn" style={{ flex: 1, background: C.p25, borderColor: C.p25, color: "#fff" }}
+                  onClick={async () => {
+                    salvarTreinos([]); salvarPesos([]); salvarCardios([]); salvarPerfil(null);
+                    await store.delete("gym:perfil");
+                    await store.delete("gym:sessao");
+                  }}>
+                  Apagar tudo
+                </button>
+              </div>
+            ) : (
+              <button className="btn btn-full" style={{ marginTop: 11 }} onClick={() => setConfirmar(true)}>
+                <Trash2 size={15} /> Apagar dados
+              </button>
+            )}
+          </div>
+        </Sheet>
+      )}
     </div>
   );
 }
