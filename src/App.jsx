@@ -7,6 +7,8 @@ import {
 import {
   LineChart, Line, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from "recharts";
+import { ContaProvider, CartaoConta, BoasVindas } from "./Conta.jsx";
+import { SyncNuvem } from "./Sync.jsx";
 
 /* ---------------------------------------------------------------
    PALETA — cores de anilhas olímpicas (25/20/15/10/5 kg)
@@ -561,7 +563,7 @@ const nfmt = (n) => n.toLocaleString("pt-BR", { maximumFractionDigits: 0 });
    GAMIFICAÇÃO
    Tudo é DERIVADO do histórico (treinos, cardios, pesos): nada novo é
    salvo. A cada render o histórico é "reproduzido" em ordem cronológica,
-   então apagar um treino também desfaz o XP dele e o backup já cobre tudo.
+   então apagar um treino também desfaz o MX dele e o backup já cobre tudo.
 --------------------------------------------------------------- */
 const NIVEIS = [
   { kg: 0,  nome: "Barra vazia",    xp: 0,     cor: C.bar },
@@ -571,7 +573,7 @@ const NIVEIS = [
   { kg: 20, nome: "Anilha de 20 kg", xp: 5000,  cor: C.p20 },
   { kg: 25, nome: "Anilha de 25 kg", xp: 12000, cor: C.p25 },
 ];
-const XP = { serie: 3, treino: 40, recorde: 25, semana: 50, cardio: 20, peso: 10 };
+const MX = { serie: 3, treino: 40, recorde: 25, semana: 50, cardio: 20, peso: 10 };
 
 function nivelDoXp(xp) {
   let i = 0;
@@ -605,7 +607,7 @@ function calcularGamificacao(treinos, cardios, pesos, metaDias, dataHoje = hoje(
   const ts = [...treinos].sort((a, b) => a.data.localeCompare(b.data) || (a.id || 0) - (b.id || 0));
 
   const maxPorEx = {};        // maior carga já levantada por exercício
-  const porTreino = {};       // detalhe de XP de cada treino
+  const porTreino = {};       // detalhe de MX de cada treino
   const diasPorSemana = {};   // segunda -> Set de datas treinadas
   let xpTreinos = 0;
   let nRecordes = 0;
@@ -635,11 +637,11 @@ function calcularGamificacao(treinos, cardios, pesos, metaDias, dataHoje = hoje(
 
     const d = {
       series,
-      xpSeries: series * XP.serie,
-      base: XP.treino,
+      xpSeries: series * MX.serie,
+      base: MX.treino,
       recordes,
-      xpRecordes: recordes.length * XP.recorde,
-      semana: bateuMeta ? XP.semana : 0,
+      xpRecordes: recordes.length * MX.recorde,
+      semana: bateuMeta ? MX.semana : 0,
     };
     d.xp = d.xpSeries + d.base + d.xpRecordes + d.semana;
     porTreino[t.id] = d;
@@ -651,11 +653,11 @@ function calcularGamificacao(treinos, cardios, pesos, metaDias, dataHoje = hoje(
 
   // cardio: 20 por sessão + 1 a cada 5 min (até 60 min)
   const xpCardio = (cardios || []).reduce(
-    (a, c) => a + XP.cardio + Math.floor(Math.min(+c.minutos || 0, 60) / 5), 0);
+    (a, c) => a + MX.cardio + Math.floor(Math.min(+c.minutos || 0, 60) / 5), 0);
 
-  // peso: 10 XP por semana em que houve pesagem (evita "farmar" pesando todo dia)
+  // peso: 10 MX por semana em que houve pesagem (evita "farmar" pesando todo dia)
   const semPeso = new Set((pesos || []).map((p) => segundaDe(p.data)));
-  const xpPeso = semPeso.size * XP.peso;
+  const xpPeso = semPeso.size * MX.peso;
 
   const xp = xpTreinos + xpCardio + xpPeso;
 
@@ -896,6 +898,7 @@ export default function App() {
   const [cardios, setCardios] = useState([]);
   const [sessao, setSessao] = useState(null);   // treino em andamento salvo (séries já marcadas)
   const [aba, setAba] = useState("treino");
+  const [comecou, setComecou] = useState(false); // saiu da tela de boas-vindas
 
   useEffect(() => {
     (async () => {
@@ -923,6 +926,14 @@ export default function App() {
   const salvarPesos = (w) => { setPesos(w); store.set("gym:pesos", w); };
   const salvarCardios = (c) => { setCardios(c); store.set("gym:cardios", c); };
 
+  // dado vindo da nuvem (sincronização): grava no estado e no aparelho
+  const aplicarNuvem = (chave, valor) => {
+    if (chave === "perfil") salvarPerfil(valor);
+    else if (chave === "treinos") salvarTreinos(valor || []);
+    else if (chave === "pesos") salvarPesos(valor || []);
+    else if (chave === "cardios") salvarCardios(valor || []);
+  };
+
   // gamificação: derivada do histórico, recalculada quando ele muda
   const metaDias = perfil?.dias?.length || 5;
   const gami = useMemo(
@@ -934,12 +945,14 @@ export default function App() {
   return (
     <div className="gym">
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
+      <ContaProvider>
+      <SyncNuvem carregando={carregando} dados={{ perfil, treinos, pesos, cardios }} aplicar={aplicarNuvem}>
       {carregando ? (
         <div className="wrap" style={{ paddingTop: 80, textAlign: "center", color: C.mut }}>
           Carregando seus dados…
         </div>
       ) : !perfil ? (
-        <Onboarding onPronto={salvarPerfil} />
+        comecou ? <Onboarding onPronto={salvarPerfil} /> : <BoasVindas onComecar={() => setComecou(true)} />
       ) : (
         <>
           {/* o Treino fica SEMPRE montado (só escondido) — assim o que você marcou,
@@ -973,6 +986,8 @@ export default function App() {
           </nav>
         </>
       )}
+      </SyncNuvem>
+      </ContaProvider>
     </div>
   );
 }
@@ -1118,8 +1133,8 @@ function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami, 
   const [salvo, setSalvo] = useState(false);
   const [descanso, setDescanso] = useState(null);
   const [absAberto, setAbsAberto] = useState(false);
-  const [aviso, setAviso] = useState(null);        // toast: "+3 XP" ou "Novo recorde"
-  const [resumoXp, setResumoXp] = useState(null);  // card de XP ao concluir
+  const [aviso, setAviso] = useState(null);        // toast: "+3 MX" ou "Novo recorde"
+  const [resumoXp, setResumoXp] = useState(null);  // card de MX ao concluir
   const audioCtxRef = useRef(null);
 
   // sessão em andamento: séries marcadas por rotina (chave), guardadas também no
@@ -1210,7 +1225,7 @@ function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami, 
 
   useEffect(() => { setSalvo(false); setAberto(0); setDescanso(null); setAbsAberto(false); setResumoXp(null); }, [diaSel, viagem, equip, minutos]);
 
-  // some sozinho: o recorde fica um pouco mais na tela que o "+3 XP"
+  // some sozinho: o recorde fica um pouco mais na tela que o "+3 MX"
   useEffect(() => {
     if (!aviso) return;
     const id = setTimeout(() => setAviso(null), aviso.tipo === "pr" ? 3800 : 1500);
@@ -1324,7 +1339,7 @@ function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami, 
     return set;
   }, [log, gami]);
 
-  // chamado ao marcar uma série: decide entre "+3 XP" e "Novo recorde"
+  // chamado ao marcar uma série: decide entre "+3 MX" e "Novo recorde"
   const avisarSerie = (nome, idx, kgTexto) => {
     const kg = +kgTexto || 0;
     const hist = gami.maxPorEx[nome];
@@ -1332,7 +1347,7 @@ function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami, 
     if (hist !== undefined && kg > hist && kg > outras) {
       setAviso({ id: Date.now(), tipo: "pr", txt: `Novo recorde! ${nome} · ${kg} kg` });
     } else {
-      setAviso({ id: Date.now(), tipo: "xp", txt: `+${XP.serie} XP` });
+      setAviso({ id: Date.now(), tipo: "xp", txt: `+${MX.serie} MX` });
     }
   };
 
@@ -1350,7 +1365,7 @@ function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami, 
     persistirSessoes();
     salvarTreinos(todos);
 
-    // resumo de XP: compara o antes e o depois do histórico
+    // resumo de MX: compara o antes e o depois do histórico
     const depois = calcGami(todos);
     const d = depois.porTreino[novo.id];
     setResumoXp({
@@ -1443,7 +1458,7 @@ function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami, 
           <h1 className="disp" style={{ fontSize: 27, marginTop: 5 }}>Olá, {perfil.nome}</h1>
           <div className="mono" style={{ fontSize: 11.5, color: C.mut, marginTop: 6, display: "flex", alignItems: "center", gap: 7 }}>
             <Anilha cor={gami.nivel.atual.cor} size={14} />
-            {gami.nivel.atual.nome} · {nfmt(gami.xp)} XP
+            {gami.nivel.atual.nome} · {nfmt(gami.xp)} MX
             {gami.streak.atual > 0 && (
               <span style={{ display: "inline-flex", alignItems: "center", gap: 3, color: C.p15 }}>
                 · <Flame size={12} /> {gami.streak.atual}
@@ -1691,9 +1706,9 @@ function BarraXp({ pct, cor }) {
 // aparece logo depois de "Concluir treino"
 function ResumoXp({ r }) {
   const linhas = [
-    [`${r.series} séries × ${XP.serie}`, r.xpSeries],
+    [`${r.series} séries × ${MX.serie}`, r.xpSeries],
     ["Treino completo", r.base],
-    ...r.recordes.map((x) => [`Recorde · ${x.nome} (${x.kg} kg)`, XP.recorde]),
+    ...r.recordes.map((x) => [`Recorde · ${x.nome} (${x.kg} kg)`, MX.recorde]),
     ...(r.semana ? [["Meta da semana batida", r.semana]] : []),
   ];
   const n = r.nivel;
@@ -1702,7 +1717,7 @@ function ResumoXp({ r }) {
       <div className="row">
         <div>
           <div className="eyebrow">Treino concluído</div>
-          <div className="disp" style={{ fontSize: 34, color: C.p15, marginTop: 4 }}>+{r.xp} XP</div>
+          <div className="disp" style={{ fontSize: 34, color: C.p15, marginTop: 4 }}>+{r.xp} MX</div>
         </div>
         <Anilha cor={n.atual.cor} size={52} />
       </div>
@@ -1719,7 +1734,7 @@ function ResumoXp({ r }) {
       <div style={{ marginTop: 14 }}>
         <BarraXp pct={n.pct} cor={n.prox ? n.prox.cor : n.atual.cor} />
         <div className="mono" style={{ fontSize: 11.5, color: C.mut, marginTop: 7 }}>
-          {nfmt(r.xpTotal)} XP · {n.prox ? `faltam ${nfmt(n.faltam)} pra ${n.prox.kg} kg` : "nível máximo"}
+          {nfmt(r.xpTotal)} MX · {n.prox ? `faltam ${nfmt(n.faltam)} pra ${n.prox.kg} kg` : "nível máximo"}
         </div>
       </div>
 
@@ -1774,8 +1789,11 @@ function PainelGamificacao({ gami }) {
         <div style={{ marginTop: 14 }}>
           <BarraXp pct={n.pct} cor={n.prox ? n.prox.cor : n.atual.cor} />
           <div className="mono" style={{ fontSize: 11.5, color: C.mut, marginTop: 7 }}>
-            {nfmt(gami.xp)} XP · {n.prox ? `faltam ${nfmt(n.faltam)} pra ${n.prox.kg} kg` : "nível máximo"}
+            {nfmt(gami.xp)} MX · {n.prox ? `faltam ${nfmt(n.faltam)} pra ${n.prox.kg} kg` : "nível máximo"}
           </div>
+        </div>
+        <div style={{ fontSize: 12, color: C.mut, marginTop: 12, lineHeight: 1.5 }}>
+          MX = Malhix Pontos. Você ganha treinando, no cardio e ao se pesar.
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", marginTop: 14 }}>
           {NIVEIS.map((nv, i) => (
@@ -1822,7 +1840,7 @@ function PainelGamificacao({ gami }) {
           ))}
         </div>
         <div style={{ fontSize: 12, color: C.mut, marginTop: 12, lineHeight: 1.5 }}>
-          Bata a meta de treinos da semana ({sem.meta}) pra manter a sequência e ganhar +{XP.semana} XP.
+          Bata a meta de treinos da semana ({sem.meta}) pra manter a sequência e ganhar +{MX.semana} MX.
           A cada 4 semanas seguidas você ganha 1 escudo, que cobre uma semana perdida.
         </div>
       </div>
@@ -2373,7 +2391,7 @@ function Perfil({ perfil, salvarPerfil, treinos, salvarTreinos, pesos, salvarPes
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `meu-treino-backup-${hoje()}.json`;
+    a.download = `malhix-backup-${hoje()}.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -2390,7 +2408,7 @@ function Perfil({ perfil, salvarPerfil, treinos, salvarTreinos, pesos, salvarPes
       try {
         const dados = JSON.parse(leitor.result);
         if (!dados || typeof dados !== "object" || !dados.perfil) {
-          setMsgBackup({ ok: false, texto: "Esse arquivo não parece um backup do Meu Treino." });
+          setMsgBackup({ ok: false, texto: "Esse arquivo não parece um backup do Malhix." });
           return;
         }
         setPendente(dados);
@@ -2454,10 +2472,12 @@ function Perfil({ perfil, salvarPerfil, treinos, salvarTreinos, pesos, salvarPes
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 14, fontWeight: 600 }}>{gami.nivel.atual.nome}</div>
           <div className="mono" style={{ fontSize: 12, color: C.mut, marginTop: 2 }}>
-            {nfmt(gami.xp)} XP · {gami.streak.atual} {gami.streak.atual === 1 ? "semana seguida" : "semanas seguidas"}
+            {nfmt(gami.xp)} MX · {gami.streak.atual} {gami.streak.atual === 1 ? "semana seguida" : "semanas seguidas"}
           </div>
         </div>
       </div>
+
+      <CartaoConta />
 
       <div className="grid2" style={{ marginTop: 14 }}>
         {cards.map(({ k, nome, Icone, cor, l1, l2 }) => (
