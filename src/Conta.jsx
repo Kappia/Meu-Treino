@@ -105,6 +105,25 @@ function Aviso({ tipo = "erro", children }) {
   );
 }
 
+/* botão "Reenviar e-mail de confirmação" (login recusado ou conta recém-criada) */
+function ReenviarConfirmacao({ reenvio, espera, ocupado, onReenviar }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <button type="button" className="btn btn-full" disabled={ocupado || espera > 0}
+        style={{ opacity: ocupado || espera > 0 ? 0.6 : 1 }} onClick={onReenviar}>
+        {espera > 0 ? `Reenviar e-mail de confirmação (${espera}s)` : "Reenviar e-mail de confirmação"}
+      </button>
+      {reenvio === "ok" && (
+        <Aviso tipo="ok">
+          <strong>E-mail reenviado.</strong> Confira a caixa de entrada, o spam e a aba “Promoções”. Pode levar alguns minutos.
+          Se não chegar, escreva para contato@kappia.com.br.
+        </Aviso>
+      )}
+      {reenvio && reenvio !== "ok" && <Aviso>{reenvio}</Aviso>}
+    </div>
+  );
+}
+
 /* ---------- telas ---------- */
 function TelaConta({ modo, setModo, onFechar }) {
   const [nome, setNome] = useState("");
@@ -115,6 +134,15 @@ function TelaConta({ modo, setModo, onFechar }) {
   const [erro, setErro] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   const [feito, setFeito] = useState(null); // mensagem de sucesso
+  const [naoConfirmado, setNaoConfirmado] = useState(false); // login recusado por falta de confirmação
+  const [reenvio, setReenvio] = useState(null); // null | "ok" | texto de erro
+  const [espera, setEspera] = useState(0); // segundos até poder reenviar de novo
+
+  useEffect(() => {
+    if (espera <= 0) return undefined;
+    const t = setTimeout(() => setEspera((n) => n - 1), 1000);
+    return () => clearTimeout(t);
+  }, [espera]);
 
   useEffect(() => {
     const anterior = document.body.style.overflow;
@@ -122,15 +150,31 @@ function TelaConta({ modo, setModo, onFechar }) {
     return () => { document.body.style.overflow = anterior; };
   }, []);
 
-  const trocar = (m) => { setErro(null); setFeito(null); setModo(m); };
+  const trocar = (m) => { setErro(null); setFeito(null); setNaoConfirmado(false); setReenvio(null); setModo(m); };
+
+  const reenviar = async () => {
+    setReenvio(null);
+    if (!emailOk(email)) { setReenvio("Informe o e-mail da sua conta."); return; }
+    setOcupado(true);
+    const { error } = await supabase.auth.resend({
+      type: "signup", email: email.trim(), options: { emailRedirectTo: window.location.origin },
+    });
+    setOcupado(false);
+    if (error) { setReenvio(traduzirErro(error)); return; }
+    setReenvio("ok");
+    setEspera(60);
+  };
 
   const entrar = async () => {
-    setErro(null);
+    setErro(null); setNaoConfirmado(false); setReenvio(null);
     if (!emailOk(email) || !senha) { setErro("Informe e-mail e senha."); return; }
     setOcupado(true);
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password: senha });
     setOcupado(false);
-    if (error) setErro(traduzirErro(error)); else onFechar();
+    if (error) {
+      setErro(traduzirErro(error));
+      setNaoConfirmado(String(error.message || "").toLowerCase().includes("email not confirmed"));
+    } else onFechar();
   };
 
   const criar = async () => {
@@ -211,6 +255,7 @@ function TelaConta({ modo, setModo, onFechar }) {
               Esqueci minha senha
             </button>
             {erro && <Aviso>{erro}</Aviso>}
+            {naoConfirmado && <ReenviarConfirmacao reenvio={reenvio} espera={espera} ocupado={ocupado} onReenviar={reenviar} />}
             <button type="submit" className="btn btn-full" style={{ ...BTN_AMARELO, opacity: ocupado ? 0.6 : 1 }} disabled={ocupado}>
               {ocupado ? "Entrando…" : "Entrar"}
             </button>
@@ -280,6 +325,7 @@ function TelaConta({ modo, setModo, onFechar }) {
               <strong>Quase lá!</strong> Enviamos um link de confirmação para <strong>{email.trim()}</strong>.
               Confira sua caixa de entrada e o spam e toque no link para ativar a conta.
             </Aviso>
+            <ReenviarConfirmacao reenvio={reenvio} espera={espera} ocupado={ocupado} onReenviar={reenviar} />
             <button className="btn btn-full" onClick={() => trocar("entrar")}>Já confirmei · Entrar</button>
           </div>
         )}
