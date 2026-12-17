@@ -310,6 +310,9 @@ function TelaConta({ modo, setModo, onFechar }) {
             <button type="submit" className="btn btn-full" style={{ ...BTN_AMARELO, opacity: ocupado ? 0.6 : 1 }} disabled={ocupado}>
               {ocupado ? "Criando…" : "Criar conta"}
             </button>
+            <div style={{ fontSize: 12, lineHeight: 1.5, color: COR.mut, textAlign: "center" }}>
+              Vamos enviar um e-mail de confirmação. Ele pode levar alguns minutos e cair no spam.
+            </div>
             <div style={{ textAlign: "center", fontSize: 13.5, color: COR.mut }}>
               Já tem conta?{" "}
               <button type="button" onClick={() => trocar("entrar")}
@@ -323,7 +326,7 @@ function TelaConta({ modo, setModo, onFechar }) {
           <div style={{ marginTop: 22, display: "flex", flexDirection: "column", gap: 14 }}>
             <Aviso tipo="ok">
               <strong>Quase lá!</strong> Enviamos um link de confirmação para <strong>{email.trim()}</strong>.
-              Confira sua caixa de entrada e o spam e toque no link para ativar a conta.
+              Confira sua caixa de entrada e o spam e toque no link para ativar a conta. O e-mail pode levar alguns minutos para chegar.
             </Aviso>
             <ReenviarConfirmacao reenvio={reenvio} espera={espera} ocupado={ocupado} onReenviar={reenviar} />
             <button className="btn btn-full" onClick={() => trocar("entrar")}>Já confirmei · Entrar</button>
