@@ -150,7 +150,7 @@ function TelaConta({ modo, setModo, onFechar }) {
     return () => { document.body.style.overflow = anterior; };
   }, []);
 
-  const trocar = (m) => { setErro(null); setFeito(null); setNaoConfirmado(false); setReenvio(null); setModo(m); };
+  const trocar = (m) => { setSenha2(""); setErro(null); setFeito(null); setNaoConfirmado(false); setReenvio(null); setModo(m); };
 
   const reenviar = async () => {
     setReenvio(null);
@@ -182,6 +182,7 @@ function TelaConta({ modo, setModo, onFechar }) {
     if (nome.trim().length < 2) { setErro("Informe seu nome."); return; }
     if (!emailOk(email)) { setErro("Esse e-mail não parece válido."); return; }
     if (senha.length < 8) { setErro("A senha precisa ter no mínimo 8 caracteres."); return; }
+    if (senha !== senha2) { setErro("As senhas não são iguais."); return; }
     if (!aceito) { setErro("Para criar a conta, aceite os Termos de uso e a Política de privacidade."); return; }
     setOcupado(true);
     const { data, error } = await supabase.auth.signUp({
@@ -282,6 +283,9 @@ function TelaConta({ modo, setModo, onFechar }) {
             </Rotulo>
             <Rotulo texto="Senha (mínimo 8 caracteres)">
               <CampoSenha valor={senha} onChange={setSenha} placeholder="Crie uma senha" autoComplete="new-password" />
+            </Rotulo>
+            <Rotulo texto="Repita a senha">
+              <CampoSenha valor={senha2} onChange={setSenha2} placeholder="Repita a senha" autoComplete="new-password" />
             </Rotulo>
 
             <label style={{ display: "flex", gap: 11, alignItems: "flex-start", cursor: "pointer", fontSize: 13, lineHeight: 1.5, color: COR.mut }}>
