@@ -8,6 +8,7 @@ import {
   LineChart, Line, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from "recharts";
 import { ContaProvider, CartaoConta, BoasVindas } from "./Conta.jsx";
+import { CartaoRanking } from "./Ranking.jsx";
 import { SyncNuvem } from "./Sync.jsx";
 
 /* ---------------------------------------------------------------
@@ -661,8 +662,14 @@ function calcularGamificacao(treinos, cardios, pesos, metaDias, dataHoje = hoje(
 
   const xp = xpTreinos + xpCardio + xpPeso;
 
-  // --- sequência semanal com escudo ---
+  // MX ganhos na semana atual (segunda a domingo) — usado no ranking semanal
   const semHoje = segundaDe(dataHoje);
+  const xpSemana =
+    ts.reduce((a, t) => a + (segundaDe(t.data) === semHoje ? (porTreino[t.id]?.xp || 0) : 0), 0) +
+    (cardios || []).reduce((a, c) => a + (segundaDe(c.data) === semHoje ? MX.cardio + Math.floor(Math.min(+c.minutos || 0, 60) / 5) : 0), 0) +
+    ((pesos || []).some((p) => segundaDe(p.data) === semHoje) ? MX.peso : 0);
+
+  // --- sequência semanal com escudo ---
   const semanasOrdenadas = Object.keys(diasPorSemana).sort();
   let seq = 0, melhor = 0, escudos = 0, usados = 0, semanasCheias = 0;
   if (semanasOrdenadas.length) {
@@ -713,6 +720,7 @@ function calcularGamificacao(treinos, cardios, pesos, metaDias, dataHoje = hoje(
 
   return {
     xp,
+    xpSemana,
     nivel,
     recordes: nRecordes,
     maxPorEx,
@@ -1915,6 +1923,7 @@ function Progresso({ perfil, treinos, salvarTreinos, gami }) {
       <div className="wrap" style={{ paddingTop: 26 }}>
         <h1 className="disp" style={{ fontSize: 27 }}>Progresso</h1>
         <div style={{ marginTop: 16 }}><PainelGamificacao gami={gami} /></div>
+        <CartaoRanking gami={gami} niveis={NIVEIS} />
         <div className="card" style={{ marginTop: 16, padding: 26, textAlign: "center" }}>
           <Trophy size={26} color={C.mut} />
           <div style={{ fontSize: 14, fontWeight: 600, marginTop: 12 }}>Nada registrado ainda</div>
@@ -1930,6 +1939,7 @@ function Progresso({ perfil, treinos, salvarTreinos, gami }) {
       <h1 className="disp" style={{ fontSize: 27 }}>Progresso</h1>
 
       <div style={{ marginTop: 16 }}><PainelGamificacao gami={gami} /></div>
+        <CartaoRanking gami={gami} niveis={NIVEIS} />
 
       <div className="grid3" style={{ marginTop: 22 }}>
         <div className="card stat">
