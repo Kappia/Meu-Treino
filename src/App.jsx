@@ -10,6 +10,7 @@ import {
 import { ContaProvider, CartaoConta, BoasVindas } from "./Conta.jsx";
 import { CartaoRanking } from "./Ranking.jsx";
 import { SyncNuvem } from "./Sync.jsx";
+import { PremiumProvider, usePremium, Cadeado, GRATIS } from "./Premium.jsx";
 
 /* ---------------------------------------------------------------
    PALETA — cores de anilhas olímpicas (25/20/15/10/5 kg)
@@ -954,6 +955,7 @@ export default function App() {
     <div className="gym">
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
       <ContaProvider>
+      <PremiumProvider>
       <SyncNuvem carregando={carregando} dados={{ perfil, treinos, pesos, cardios }} aplicar={aplicarNuvem}>
       {carregando ? (
         <div className="wrap" style={{ paddingTop: 80, textAlign: "center", color: C.mut }}>
@@ -995,6 +997,7 @@ export default function App() {
         </>
       )}
       </SyncNuvem>
+      </PremiumProvider>
       </ContaProvider>
     </div>
   );
@@ -1004,6 +1007,7 @@ export default function App() {
    ONBOARDING
 --------------------------------------------------------------- */
 function Onboarding({ onPronto }) {
+  const prem = usePremium();
   const [f, setF] = useState({
     nome: "", idade: "", peso: "", altura: "",
     nivel: "intermediario", objetivo: "hipertrofia",
@@ -1072,10 +1076,16 @@ function Onboarding({ onPronto }) {
 
         <Campo label="Tempo disponível para musculação por dia">
           <div style={{ display: "flex", gap: 8 }}>
-            {[20, 30, 45, 60].map((m) => (
-              <button key={m} className="chip" style={{ flex: 1 }} data-on={f.minutosTreino === m ? 1 : 0}
-                onClick={() => set("minutosTreino", m)}>{m} min</button>
-            ))}
+            {[20, 30, 45, 60].map((m) => {
+              const trava = prem.gratis && m !== GRATIS.minutosPadrao;
+              return (
+                <button key={m} className="chip" style={{ flex: 1 }}
+                  data-on={(prem.gratis ? m === GRATIS.minutosPadrao : f.minutosTreino === m) ? 1 : 0}
+                  onClick={() => (trava ? prem.abrirPaywall("tempo") : set("minutosTreino", m))}>
+                  {trava && <Cadeado size={11} style={{ marginRight: 4 }} />}{m} min
+                </button>
+              );
+            })}
           </div>
           <div style={{ fontSize: 12, color: C.mut, marginTop: 7, lineHeight: 1.5 }}>
             Sem contar o cardio — é só o tempo de musculação. Ajusto a quantidade de exercícios pra caber nisso.
@@ -1129,6 +1139,7 @@ function Campo({ label, children }) {
    ABA TREINO
 --------------------------------------------------------------- */
 function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami, sessaoInicial }) {
+  const prem = usePremium();
   const hj = new Date();
   const [diaSel, setDiaSel] = useState(hj.getDay());
   const [configurandoViagem, setConfigurandoViagem] = useState(false);
@@ -1184,26 +1195,28 @@ function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami, 
 
   const ciclo = useMemo(() => {
     const dias = Math.floor((new Date(hoje()) - new Date(perfil.inicio)) / 864e5);
-    return Math.max(0, Math.floor(dias / 28)) + (perfil.ciclosExtras || 0);
-  }, [perfil]);
+    return Math.max(0, Math.floor(dias / prem.diasCiclo)) + (perfil.ciclosExtras || 0);
+  }, [perfil, prem.diasCiclo]);
 
   const mapaDias = useMemo(() => montarSplit(perfil.dias, perfil.ordem), [perfil.dias, perfil.ordem]);
 
   const plano = mapaDias[diaSel];
   const grupo = plano?.grupos?.[0];
 
-  const minutosBase = viagem ? minutos : perfil.minutosTreino || 30;
+  // plano grátis: tempo de treino e descanso ficam no padrão (Premium escolhe)
+  const minTreino = prem.gratis ? GRATIS.minutosPadrao : perfil.minutosTreino || 30;
+  const minutosBase = viagem ? minutos : minTreino;
 
   // descanso escolhido no perfil: valor fixo (ex.: 90s) ou automático (+ ajuste antigo)
   const ajusteDesc = useMemo(
-    () => (perfil.descansoFixo ? { fixo: perfil.descansoFixo } : perfil.ajusteDescanso || 0),
-    [perfil.descansoFixo, perfil.ajusteDescanso]
+    () => (prem.gratis ? 0 : perfil.descansoFixo ? { fixo: perfil.descansoFixo } : perfil.ajusteDescanso || 0),
+    [perfil.descansoFixo, perfil.ajusteDescanso, prem.gratis]
   );
 
   const exercicios = useMemo(() => {
     if (viagem) return montarViagem(equip, minutos, viagemInfo.diaIndex, perfil.objetivo, perfil.idade, ajusteDesc, focoDoDia);
     if (!plano) return [];
-    return montarDia(plano.grupos, ciclo + plano.repeticao, perfil.nivel, perfil.objetivo, perfil.idade, perfil.minutosTreino || 30, perfil.prefMaquina !== false, perfil.enfasePernas || "padrao", ajusteDesc);
+    return montarDia(plano.grupos, ciclo + plano.repeticao, perfil.nivel, perfil.objetivo, perfil.idade, minTreino, perfil.prefMaquina !== false, perfil.enfasePernas || "padrao", ajusteDesc);
   }, [viagem, viagemInfo, focoDoDia, equip, minutos, plano, ciclo, perfil]);
 
   // mini rotina opcional de abdominais no fim do treino (não entra no tempo de musculação)
@@ -1408,11 +1421,18 @@ function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami, 
                         )}
                       </div>
                     </div>
+                    {prem.gratis ? (
+                      <button className="vid-btn" aria-label={`Vídeo de ${e.nome} (Premium)`}
+                        onClick={(ev) => { ev.stopPropagation(); prem.abrirPaywall("video"); }}>
+                        <Cadeado size={16} />
+                      </button>
+                    ) : (
                     <a className="vid-btn" aria-label={`Ver vídeo de ${e.nome} no YouTube`}
                       href={linkYoutube(e.nome)} target="_blank" rel="noopener noreferrer"
                       onClick={(ev) => ev.stopPropagation()}>
                       <Youtube size={17} />
                     </a>
+                    )}
                     <ChevronDown size={17} color={C.mut}
                       style={{ transform: abertoAqui ? "rotate(180deg)" : "none", transition: ".2s", flexShrink: 0 }} />
                   </div>
@@ -1462,7 +1482,7 @@ function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami, 
     <div className="wrap" style={{ paddingTop: 26 }}>
       <div className="row">
         <div>
-          <div className="eyebrow">Ciclo {ciclo + 1} · Semana {Math.floor(((new Date(hoje()) - new Date(perfil.inicio)) / 864e5 % 28) / 7) + 1} de 4</div>
+          <div className="eyebrow">Ciclo {ciclo + 1} · Semana {Math.floor(((new Date(hoje()) - new Date(perfil.inicio)) / 864e5 % prem.diasCiclo) / 7) + 1} de {prem.diasCiclo / 7}</div>
           <h1 className="disp" style={{ fontSize: 27, marginTop: 5 }}>Olá, {perfil.nome}</h1>
           <div className="mono" style={{ fontSize: 11.5, color: C.mut, marginTop: 6, display: "flex", alignItems: "center", gap: 7 }}>
             <Anilha cor={gami.nivel.atual.cor} size={14} />
@@ -1475,8 +1495,8 @@ function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami, 
           </div>
         </div>
         <button className="btn btn-sm" title="Trocar exercícios agora"
-          onClick={() => salvarPerfil({ ...perfil, ciclosExtras: (perfil.ciclosExtras || 0) + 1 })}>
-          <RefreshCw size={14} /> Trocar
+          onClick={() => (prem.gratis ? prem.abrirPaywall("ciclo") : salvarPerfil({ ...perfil, ciclosExtras: (perfil.ciclosExtras || 0) + 1 }))}>
+          {prem.gratis ? <Cadeado size={14} /> : <RefreshCw size={14} />} Trocar
         </button>
       </div>
 
@@ -1548,11 +1568,11 @@ function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami, 
           </div>
         </div>
       ) : (
-        <button className="banner" onClick={() => { setConfigurandoViagem(true); setDataInicioForm(hoje()); setDataFimForm(hoje()); }}
+        <button className="banner" onClick={() => { if (prem.gratis) { prem.abrirPaywall("viagem"); return; } setConfigurandoViagem(true); setDataInicioForm(hoje()); setDataFimForm(hoje()); }}
           style={{ width: "100%", marginTop: 8, cursor: "pointer", textAlign: "left", background: "rgba(23,146,91,.12)", border: `1px solid ${C.p10}` }}>
           <Plane size={18} color={C.p10} />
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 14, fontWeight: 600, color: C.travel }}>Modo viagem</div>
+            <div style={{ fontSize: 14, fontWeight: 600, color: C.travel, display: "flex", alignItems: "center", gap: 6 }}>Modo viagem{prem.gratis && <Cadeado size={13} />}</div>
             <div style={{ fontSize: 12, color: C.mut, marginTop: 2 }}>Defina as datas pra rotinas adaptadas ao hotel</div>
           </div>
         </button>
@@ -1713,6 +1733,7 @@ function BarraXp({ pct, cor }) {
 
 // aparece logo depois de "Concluir treino"
 function ResumoXp({ r }) {
+  const prem = usePremium();
   const linhas = [
     [`${r.series} séries × ${MX.serie}`, r.xpSeries],
     ["Treino completo", r.base],
@@ -1753,7 +1774,7 @@ function ResumoXp({ r }) {
         </div>
       )}
 
-      {r.novas.map((c) => {
+      {r.novas.filter((c) => prem.conquistaLiberada(c.id)).map((c) => {
         const Ico = ICONES_CONQUISTA[c.icone] || Star;
         return (
           <div key={c.id} className="banner" style={{ marginTop: 10, background: C.bg2, border: `1px solid ${C.line}` }}>
@@ -1777,11 +1798,13 @@ function ResumoXp({ r }) {
 
 // cards de nível, sequência e conquistas — topo da aba Progresso
 function PainelGamificacao({ gami }) {
+  const prem = usePremium();
   const n = gami.nivel;
   const s = gami.streak;
   const sem = gami.semana;
   const letras = ["S", "T", "Q", "Q", "S", "S", "D"];
-  const feitas = gami.conquistas.filter((c) => c.ok).length;
+  const liberadas = gami.conquistas.filter((c) => prem.conquistaLiberada(c.id));
+  const feitas = liberadas.filter((c) => c.ok).length;
 
   return (
     <>
@@ -1856,11 +1879,23 @@ function PainelGamificacao({ gami }) {
       {/* conquistas */}
       <div className="row" style={{ marginTop: 22, marginBottom: 10 }}>
         <div className="eyebrow">Conquistas</div>
-        <div className="mono" style={{ fontSize: 12, color: C.mut }}>{feitas}/{gami.conquistas.length}</div>
+        <div className="mono" style={{ fontSize: 12, color: C.mut }}>{feitas}/{liberadas.length}{prem.gratis ? ` · +${gami.conquistas.length - liberadas.length} Premium` : ""}</div>
       </div>
       <div className="grid3">
         {gami.conquistas.map((c) => {
           const Ico = ICONES_CONQUISTA[c.icone] || Star;
+          if (!prem.conquistaLiberada(c.id)) {
+            return (
+              <button key={c.id} className="card" onClick={() => prem.abrirPaywall("conquistas")}
+                style={{ padding: "13px 8px", textAlign: "center", opacity: 0.55, cursor: "pointer", font: "inherit", color: "inherit" }}>
+                <div style={{ width: 38, height: 38, borderRadius: "50%", margin: "0 auto", display: "flex", alignItems: "center", justifyContent: "center", background: C.bg2 }}>
+                  <Cadeado size={18} />
+                </div>
+                <div style={{ fontSize: 12, fontWeight: 600, marginTop: 8, lineHeight: 1.2 }}>{c.nome}</div>
+                <div className="mono" style={{ fontSize: 10, color: C.mut, marginTop: 4 }}>Premium</div>
+              </button>
+            );
+          }
           return (
             <div key={c.id} className="card" style={{ padding: "13px 8px", textAlign: "center", opacity: c.ok ? 1 : 0.5, borderColor: c.ok ? C.p15 : C.line }}>
               <div style={{
@@ -1886,6 +1921,10 @@ function PainelGamificacao({ gami }) {
    ABA PROGRESSO
 --------------------------------------------------------------- */
 function Progresso({ perfil, treinos, salvarTreinos, gami }) {
+  const prem = usePremium();
+  // plano grátis: só os últimos 3 meses aparecem (o resto fica guardado, só oculto)
+  const vis = useMemo(() => (prem.corte ? treinos.filter((t) => t.data >= prem.corte) : treinos), [treinos, prem.corte]);
+  const ocultos = treinos.length - vis.length;
   const semanas = useMemo(() => {
     const m = {};
     treinos.forEach((t) => {
@@ -1908,7 +1947,7 @@ function Progresso({ perfil, treinos, salvarTreinos, gami }) {
 
   const recordes = useMemo(() => {
     const m = {};
-    treinos.forEach((t) =>
+    vis.forEach((t) =>
       t.exercicios.forEach((e) =>
         e.series.forEach((s) => {
           if (s.kg > 0 && (!m[e.nome] || s.kg > m[e.nome].kg)) m[e.nome] = { kg: s.kg, reps: s.reps, data: t.data };
@@ -1916,7 +1955,7 @@ function Progresso({ perfil, treinos, salvarTreinos, gami }) {
       )
     );
     return Object.entries(m).sort((a, b) => b[1].data.localeCompare(a[1].data)).slice(0, 10);
-  }, [treinos]);
+  }, [vis]);
 
   if (!treinos.length)
     return (
@@ -1983,7 +2022,7 @@ function Progresso({ perfil, treinos, salvarTreinos, gami }) {
 
       <div className="eyebrow" style={{ marginTop: 22, marginBottom: 10 }}>Últimos treinos</div>
       <div className="card" style={{ marginBottom: 20 }}>
-        {[...treinos].reverse().slice(0, 12).map((t) => (
+        {[...vis].reverse().slice(0, 12).map((t) => (
           <div key={t.id} className="ex" style={{ padding: "12px 15px", display: "flex", alignItems: "center", gap: 11 }}>
             <div style={{ width: 6, height: 26, borderRadius: 3, background: t.viagem ? C.travel : GRUPOS[t.grupo]?.cor || C.mut }} />
             <div style={{ flex: 1 }}>
@@ -2000,8 +2039,20 @@ function Progresso({ perfil, treinos, salvarTreinos, gami }) {
             </button>
           </div>
         ))}
+        {ocultos > 0 && <LinhaOculta n={ocultos} onClick={() => prem.abrirPaywall("historico")} />}
       </div>
     </div>
+  );
+}
+
+// aviso de registros antigos escondidos no plano grátis
+function LinhaOculta({ n, onClick }) {
+  return (
+    <button className="ex" onClick={onClick}
+      style={{ width: "100%", padding: "12px 15px", display: "flex", alignItems: "center", gap: 9, background: "none", border: "none", cursor: "pointer", color: C.mut, font: "inherit", fontSize: 13, textAlign: "left" }}>
+      <Cadeado size={14} />
+      <span>{n} {n === 1 ? "registro anterior oculto" : "registros anteriores ocultos"} · liberar com Premium</span>
+    </button>
   );
 }
 
@@ -2009,6 +2060,7 @@ function Progresso({ perfil, treinos, salvarTreinos, gami }) {
    ABA CARDIO
 --------------------------------------------------------------- */
 function Cardio({ perfil, cardios, salvarCardios }) {
+  const prem = usePremium();
   const [tipo, setTipo] = useState("esteira");
   const [intensidade, setIntensidade] = useState("media");
   const [minutos, setMinutos] = useState("");
@@ -2016,6 +2068,8 @@ function Cardio({ perfil, cardios, salvarCardios }) {
   const pesoAtual = perfil.peso || 70;
 
   const ordenados = useMemo(() => [...cardios].sort((a, b) => b.data.localeCompare(a.data)), [cardios]);
+  const visCardio = prem.corte ? ordenados.filter((c) => c.data >= prem.corte) : ordenados;
+  const ocultosCardio = ordenados.length - visCardio.length;
   const hojeEntradas = useMemo(() => cardios.filter((c) => c.data === hoje()), [cardios]);
   const semanaEntradas = useMemo(
     () => cardios.filter((c) => inicioSemana(c.data) === inicioSemana(hoje())),
@@ -2149,7 +2203,7 @@ function Cardio({ perfil, cardios, salvarCardios }) {
 
           <div className="eyebrow" style={{ marginTop: 22, marginBottom: 10 }}>Histórico</div>
           <div className="card" style={{ marginBottom: 20 }}>
-            {ordenados.slice(0, 20).map((c) => (
+            {visCardio.slice(0, 20).map((c) => (
               <div key={c.data + c.tipo} className="ex" style={{ padding: "12px 15px", display: "flex", alignItems: "center", gap: 11 }}>
                 <div style={{ width: 6, height: 26, borderRadius: 3, background: C.p20 }} />
                 <div style={{ flex: 1 }}>
@@ -2169,6 +2223,7 @@ function Cardio({ perfil, cardios, salvarCardios }) {
                 </button>
               </div>
             ))}
+            {ocultosCardio > 0 && <LinhaOculta n={ocultosCardio} onClick={() => prem.abrirPaywall("historico")} />}
           </div>
         </>
       )}
@@ -2180,8 +2235,11 @@ function Cardio({ perfil, cardios, salvarCardios }) {
    ABA PESO
 --------------------------------------------------------------- */
 function Peso({ perfil, pesos, salvarPesos, salvarPerfil }) {
+  const prem = usePremium();
   const [v, setV] = useState("");
   const ordenados = useMemo(() => [...pesos].sort((a, b) => a.data.localeCompare(b.data)), [pesos]);
+  const visPeso = prem.corte ? ordenados.filter((p) => p.data >= prem.corte) : ordenados;
+  const ocultosPeso = ordenados.length - visPeso.length;
   const atual = ordenados.length ? ordenados[ordenados.length - 1].kg : perfil.peso;
   const primeiro = ordenados.length ? ordenados[0].kg : perfil.peso;
   const imc = atual / Math.pow(perfil.altura / 100, 2);
@@ -2226,11 +2284,11 @@ function Peso({ perfil, pesos, salvarPesos, salvarPerfil }) {
         </div>
       </div>
 
-      {ordenados.length >= 2 && (
+      {visPeso.length >= 2 && (
         <div className="card" style={{ marginTop: 12, padding: "16px 8px 8px" }}>
           <div className="eyebrow" style={{ paddingLeft: 8, marginBottom: 12 }}>Evolução</div>
           <ResponsiveContainer width="100%" height={175}>
-            <LineChart data={ordenados.map((p) => ({ d: fmtData(p.data), kg: p.kg }))}
+            <LineChart data={visPeso.map((p) => ({ d: fmtData(p.data), kg: p.kg }))}
               margin={{ top: 4, right: 12, left: -14, bottom: 0 }}>
               <CartesianGrid strokeDasharray="2 4" stroke={C.line} vertical={false} />
               <XAxis dataKey="d" tick={{ fill: C.mut, fontSize: 10, fontFamily: "IBM Plex Mono" }} axisLine={false} tickLine={false} />
@@ -2247,7 +2305,7 @@ function Peso({ perfil, pesos, salvarPesos, salvarPerfil }) {
         <>
           <div className="eyebrow" style={{ marginTop: 22, marginBottom: 10 }}>Histórico</div>
           <div className="card" style={{ marginBottom: 20 }}>
-            {[...ordenados].reverse().map((p) => (
+            {[...visPeso].reverse().map((p) => (
               <div key={p.data} className="ex" style={{ padding: "11px 15px", display: "flex", alignItems: "center", gap: 10 }}>
                 <Calendar size={14} color={C.mut} />
                 <div className="mono" style={{ flex: 1, fontSize: 13, color: C.mut }}>{fmtData(p.data)}</div>
@@ -2258,6 +2316,7 @@ function Peso({ perfil, pesos, salvarPesos, salvarPerfil }) {
                 </button>
               </div>
             ))}
+            {ocultosPeso > 0 && <LinhaOculta n={ocultosPeso} onClick={() => prem.abrirPaywall("historico")} />}
           </div>
         </>
       )}
@@ -2346,6 +2405,7 @@ function Interruptor({ ligado, onClick, Icone, titulo, desc }) {
 }
 
 function Perfil({ perfil, salvarPerfil, treinos, salvarTreinos, pesos, salvarPesos, cardios, salvarCardios, gami }) {
+  const prem = usePremium();
   const p = perfil;
   const [aberto, setAberto] = useState(null);   // qual card está aberto
   const [d, setD] = useState(null);             // rascunho: só vale ao tocar em Salvar
@@ -2568,19 +2628,28 @@ function Perfil({ perfil, salvarPerfil, treinos, salvarTreinos, pesos, salvarPes
             <>
               <div className="eyebrow" style={{ marginBottom: 8 }}>Tempo disponível para musculação</div>
               <div style={{ display: "flex", gap: 7 }}>
-                {[20, 30, 45, 60].map((m) => (
-                  <button key={m} className="chip" style={{ flex: 1 }} data-on={d.minutosTreino === m ? 1 : 0}
-                    onClick={() => dd("minutosTreino", m)}>{m} min</button>
-                ))}
+                {[20, 30, 45, 60].map((m) => {
+                  const trava = prem.gratis && m !== GRATIS.minutosPadrao;
+                  return (
+                    <button key={m} className="chip" style={{ flex: 1 }}
+                      data-on={(prem.gratis ? m === GRATIS.minutosPadrao : d.minutosTreino === m) ? 1 : 0}
+                      onClick={() => (trava ? prem.abrirPaywall("tempo") : dd("minutosTreino", m))}>
+                      {trava && <Cadeado size={11} style={{ marginRight: 4 }} />}{m} min
+                    </button>
+                  );
+                })}
               </div>
+              {prem.gratis && <div style={{ fontSize: 12, color: C.mut, marginTop: 8 }}>No plano grátis o treino é de 30 min. Outros tempos: Premium.</div>}
 
               <div className="eyebrow" style={{ marginTop: 18, marginBottom: 8 }}>Descanso entre séries</div>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                <button className="chip" data-on={!d.descansoFixo ? 1 : 0}
+                <button className="chip" data-on={(prem.gratis || !d.descansoFixo) ? 1 : 0}
                   onClick={() => { dd("descansoFixo", null); dd("ajusteDescanso", 0); }}>Automático</button>
                 {OPCOES_DESCANSO.map((v) => (
-                  <button key={v} className="chip" data-on={d.descansoFixo === v ? 1 : 0}
-                    onClick={() => { dd("descansoFixo", v); dd("ajusteDescanso", 0); }}>{v}s</button>
+                  <button key={v} className="chip" data-on={(!prem.gratis && d.descansoFixo === v) ? 1 : 0}
+                    onClick={() => (prem.gratis ? prem.abrirPaywall("tempo") : (dd("descansoFixo", v), dd("ajusteDescanso", 0)))}>
+                    {prem.gratis && <Cadeado size={11} style={{ marginRight: 4 }} />}{v}s
+                  </button>
                 ))}
               </div>
               <div style={{ fontSize: 12, color: C.mut, marginTop: 10, lineHeight: 1.5 }}>
@@ -2668,14 +2737,17 @@ function Perfil({ perfil, salvarPerfil, treinos, salvarTreinos, pesos, salvarPes
 
               <div className="eyebrow" style={{ marginTop: 18, marginBottom: 8 }}>Renovar exercícios</div>
               <div style={{ fontSize: 12.5, color: C.mut, lineHeight: 1.5 }}>
-                A rotina troca sozinha a cada 4 semanas. Toque abaixo para trocar antes disso (vale na hora, sem precisar salvar).
+                {prem.gratis
+                  ? "No plano grátis a rotina troca sozinha a cada 6 meses. No Premium ela renova a cada 4 semanas e você pode trocar quando quiser."
+                  : "A rotina troca sozinha a cada 4 semanas. Toque abaixo para trocar antes disso (vale na hora, sem precisar salvar)."}
               </div>
               <button className="btn btn-full" style={{ marginTop: 10 }}
                 onClick={() => {
+                  if (prem.gratis) { prem.abrirPaywall("ciclo"); return; }
                   salvarPerfil({ ...perfil, ciclosExtras: (perfil.ciclosExtras || 0) + 1 });
                   setMsgRenovar("Exercícios renovados — veja na aba Treino.");
                 }}>
-                <RefreshCw size={15} /> Avançar para o próximo ciclo
+                {prem.gratis ? <Cadeado size={15} /> : <RefreshCw size={15} />} Avançar para o próximo ciclo
               </button>
               {msgRenovar && <div style={{ fontSize: 12, color: C.p10, marginTop: 8 }}>{msgRenovar}</div>}
             </>
