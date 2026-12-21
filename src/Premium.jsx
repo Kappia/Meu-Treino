@@ -217,8 +217,12 @@ function Paywall({ motivo, logado, onFechar, onEntrar, onComprou }) {
             </div>
             <button className="btn btn-full" disabled={ocupado || !planos?.length} onClick={assinar}
               style={{ background: COR.amarelo, borderColor: COR.amarelo, color: COR.bg, opacity: ocupado || !planos?.length ? 0.6 : 1 }}>
-              {ocupado ? "Aguarde…" : comTeste ? "Começar 7 dias grátis" : "Assinar Premium"}
+              {ocupado ? "Aguarde…" : "Assinar Premium"}
             </button>
+            {comTeste && !!planos?.length && (() => {
+              const pl = planos.find((x) => x.tipo === escolhido) || planos[0];
+              return <p style={{ margin: "8px 0 0", fontSize: 11.5, color: COR.mut, textAlign: "center" }}>7 dias grátis, depois {pl.preco} {pl.tipo === "anual" ? "por ano" : "por mês"}</p>;
+            })()}
             {msg && <p role="alert" style={{ margin: "10px 0 0", fontSize: 12.5, lineHeight: 1.5, color: "#E5584F", textAlign: "center" }}>{msg}</p>}
             <p style={{ margin: "10px 0 0", fontSize: 11.5, lineHeight: 1.55, color: COR.mut, textAlign: "center" }}>
               A assinatura renova automaticamente e é cobrada na sua conta da loja (Apple ou Google) até você cancelar.
