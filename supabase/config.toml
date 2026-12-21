@@ -1,0 +1,3 @@
+# Só para a função do RevenueCat: ela não recebe login do Supabase (usa segredo próprio).
+[functions.revenuecat-webhook]
+verify_jwt = false
