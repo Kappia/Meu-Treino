@@ -416,6 +416,7 @@ export function CartaoConta() {
   const { sessao, email, abrir, sair, excluirConta } = useConta();
   const { estado, ultima, sincronizarAgora } = useSync();
   const [saindo, setSaindo] = useState(false);
+  const [confirmandoSair, setConfirmandoSair] = useState(false);
   const [excluindo, setExcluindo] = useState(null); // null | "confirmar" | "ocupado" | "feito"
   const [erroExcluir, setErroExcluir] = useState(null);
 
@@ -465,11 +466,39 @@ export function CartaoConta() {
             <button className="btn btn-sm" disabled={estado === "sincronizando"} onClick={sincronizarAgora}>
               {estado === "consentimento" ? "Ativar sincronização" : "Sincronizar agora"}
             </button>
-            <button className="btn btn-sm" disabled={saindo}
-              onClick={async () => { setSaindo(true); await sair(); setSaindo(false); }}>
+            <button className="btn btn-sm" disabled={saindo} onClick={() => setConfirmandoSair((v) => !v)}>
               {saindo ? "Saindo…" : "Sair"}
             </button>
           </div>
+          {confirmandoSair && !saindo && (
+            <div style={{ marginTop: 12, padding: 12, border: `1px solid ${COR.line}`, borderRadius: 12, background: COR.bg2 }}>
+              <div style={{ fontSize: 13.5, fontWeight: 600 }}>Sair da conta</div>
+              <div style={{ fontSize: 12.5, color: COR.mut, lineHeight: 1.55, marginTop: 5 }}>
+                Seus dados continuam guardados na nuvem. Vai entrar em outra conta neste aparelho? Então limpe os dados daqui, para não misturar com a outra conta.
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+                <button className="btn btn-sm" disabled={estado !== "ok"}
+                  onClick={async () => {
+                    setSaindo(true);
+                    await sair();
+                    ["gym:perfil", "gym:treinos", "gym:pesos", "gym:cardios", "gym:sessao", "gym:sync-meta", "gym:sync-ultima", "gym:plano"]
+                      .forEach((k) => { try { localStorage.removeItem(k); } catch {} });
+                    window.location.reload();
+                  }}>
+                  Sair e limpar este aparelho
+                </button>
+                <button className="btn btn-sm" onClick={async () => { setSaindo(true); await sair(); setSaindo(false); setConfirmandoSair(false); }}>
+                  Só sair
+                </button>
+                <button className="btn btn-sm" onClick={() => setConfirmandoSair(false)}>Cancelar</button>
+              </div>
+              {estado !== "ok" && (
+                <div style={{ fontSize: 12, color: COR.mut, marginTop: 8 }}>
+                  Para limpar com segurança, os dados precisam estar sincronizados. Toque em "Sincronizar agora" e espere aparecer "Sincronizado".
+                </div>
+              )}
+            </div>
+          )}
           <button onClick={() => { setErroExcluir(null); setExcluindo("confirmar"); }}
             style={{ marginTop: 14, background: "none", border: 0, padding: 0, color: COR.verm, fontSize: 13, cursor: "pointer", fontFamily: "inherit", textDecoration: "underline" }}>
             Excluir conta
