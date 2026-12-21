@@ -6,9 +6,23 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "cap:sync": "vite build && cap sync",
+    "cap:android": "vite build && cap sync android && cap open android",
+    "cap:ios": "vite build && cap sync ios && cap open ios",
+    "nativo:preparar": "vite build && cap add android && cap add ios && node scripts/ajustar-nativo.mjs && cap sync",
+    "nativo:icones": "capacitor-assets generate --iconBackgroundColor '#FBBF0C' --iconBackgroundColorDark '#FBBF0C' --splashBackgroundColor '#15161A' --splashBackgroundColorDark '#15161A'"
   },
   "dependencies": {
+    "@capacitor-community/keep-awake": "^8.0.1",
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/haptics": "^8.0.2",
+    "@capacitor/ios": "^8.7.1",
+    "@capacitor/local-notifications": "^8.3.2",
+    "@capacitor/splash-screen": "^8.0.2",
+    "@capacitor/status-bar": "^8.0.4",
+    "@revenuecat/purchases-capacitor": "^15.4.0",
     "@supabase/supabase-js": "^2.120.0",
     "lucide-react": "^0.383.0",
     "react": "^18.3.1",
@@ -16,7 +30,12 @@
     "recharts": "^2.12.7"
   },
   "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^8.7.1",
     "@vitejs/plugin-react": "^4.3.1",
     "vite": "^5.4.0"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

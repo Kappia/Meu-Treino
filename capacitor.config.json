@@ -1,0 +1,27 @@
+{
+  "appId": "br.com.kappia.malhix",
+  "appName": "Malhix",
+  "webDir": "dist",
+  "backgroundColor": "#15161A",
+  "ios": {
+    "contentInset": "always",
+    "backgroundColor": "#15161A"
+  },
+  "android": {
+    "backgroundColor": "#15161A"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "launchShowDuration": 800,
+      "backgroundColor": "#15161A"
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#15161A"
+    },
+    "LocalNotifications": {
+      "iconColor": "#FBBF0C"
+    }
+  }
+}
