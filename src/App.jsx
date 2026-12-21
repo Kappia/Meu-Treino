@@ -11,6 +11,7 @@ import { ContaProvider, CartaoConta, BoasVindas } from "./Conta.jsx";
 import { CartaoRanking } from "./Ranking.jsx";
 import { SyncNuvem } from "./Sync.jsx";
 import { PremiumProvider, usePremium, Cadeado, GRATIS } from "./Premium.jsx";
+import { vibrarFimDescanso, manterTelaLigada, agendarAvisoDescanso, cancelarAvisoDescanso } from "./nativo.js";
 
 /* ---------------------------------------------------------------
    PALETA — cores de anilhas olímpicas (25/20/15/10/5 kg)
@@ -1281,7 +1282,7 @@ function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami, 
   // se a tela tiver ficado bloqueada até passar do horário previsto
   useEffect(() => {
     if (descanso && restanteDescanso <= 0) {
-      try { navigator.vibrate?.([200, 100, 200]); } catch {}
+      vibrarFimDescanso();
       tocarBipDescanso(audioCtxRef.current);
       setDescanso(null);
     }
@@ -1290,7 +1291,10 @@ function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami, 
   const iniciarDescanso = (segundos, nomeExercicio) => {
     if (!audioCtxRef.current) audioCtxRef.current = criarAudioContext();
     setDescanso({ fim: Date.now() + segundos * 1000, total: segundos, exercicio: nomeExercicio });
+    agendarAvisoDescanso(segundos, nomeExercicio); // só no app das lojas
   };
+  // descanso acabou ou foi pulado: cancela o aviso agendado
+  useEffect(() => { if (!descanso) cancelarAvisoDescanso(); }, [descanso]);
 
   // identifica "qual rotina está na tela" (modo, dia e exercícios) — só restauramos
   // as séries marcadas se for exatamente a mesma rotina
@@ -1346,6 +1350,10 @@ function Treino({ perfil, treinos, salvarTreinos, salvarPerfil, gami, calcGami, 
 
   const volume = Object.values(log).flat().filter((s) => s?.ok).reduce((a, s) => a + (+s?.kg || 0) * (+s?.reps || 0), 0);
   const seriesFeitas = Object.values(log).flat().filter((s) => s?.ok).length;
+  // app das lojas: mantém a tela acesa enquanto há treino em andamento
+  const treinando = !!descanso || (seriesFeitas > 0 && !salvo);
+  useEffect(() => { manterTelaLigada(treinando); }, [treinando]);
+  useEffect(() => () => { manterTelaLigada(false); }, []);
 
   // exercícios em que a carga marcada hoje já passou o recorde histórico
   // (a 1ª vez que se faz um exercício só cria a base — não conta como recorde)

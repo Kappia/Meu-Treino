@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState, useCall
 import { Lock, Check } from "lucide-react";
 import { supabase } from "./supabase.js";
 import { useConta } from "./Conta.jsx";
+import { comprasDisponiveis, sincronizarUsuario, carregarPlanos, comprar, restaurar } from "./compras.js";
 
 /* ---------------------------------------------------------------
    PREMIUM — plano Grátis x Premium dentro do app.
@@ -70,6 +71,7 @@ export function PremiumProvider({ children }) {
   const uid = conta?.sessao?.user?.id || null;
   const [limites] = useState(limitesLigados);
   const [reg, setReg] = useState(null);
+  const [rcAtivo, setRcAtivo] = useState(false); // RevenueCat diz que o Premium está ativo (vale na hora, antes do servidor gravar)
   const [motivo, setMotivo] = useState(null); // null = paywall fechado
   const uidRef = useRef(uid);
   uidRef.current = uid;
@@ -96,8 +98,19 @@ export function PremiumProvider({ children }) {
     return () => document.removeEventListener("visibilitychange", aoVoltar);
   }, [limites, uid, carregar]);
 
+  // app das lojas: liga o RevenueCat ao usuário logado
+  useEffect(() => {
+    if (!limites || !comprasDisponiveis()) return;
+    sincronizarUsuario(uid, (v) => { setRcAtivo(v); if (v) carregar(); });
+  }, [limites, uid, carregar]);
+
+  // depois de comprar, o servidor leva alguns segundos para gravar o plano: confere algumas vezes
+  const conferirDepois = useCallback(() => {
+    [2000, 6000, 15000].forEach((ms) => setTimeout(carregar, ms));
+  }, [carregar]);
+
   const ativo = planoAtivo(reg);
-  const premium = !limites || ativo;
+  const premium = !limites || ativo || rcAtivo;
 
   const valor = useMemo(() => ({
     limites,
@@ -115,6 +128,7 @@ export function PremiumProvider({ children }) {
       {children}
       {motivo && (
         <Paywall motivo={motivo} logado={!!uid} onFechar={() => setMotivo(null)}
+          onComprou={() => { setRcAtivo(true); conferirDepois(); }}
           onEntrar={() => { setMotivo(null); conta?.abrir?.("entrar"); }} />
       )}
     </PremiumCtx.Provider>
@@ -140,7 +154,32 @@ const BENEFICIOS = [
   "Rotina renovada a cada 4 semanas",
 ];
 
-function Paywall({ motivo, logado, onFechar, onEntrar }) {
+function Paywall({ motivo, logado, onFechar, onEntrar, onComprou }) {
+  const loja = comprasDisponiveis();
+  const [planos, setPlanos] = useState(null); // null = carregando
+  const [escolhido, setEscolhido] = useState("anual");
+  const [ocupado, setOcupado] = useState(false);
+  const [msg, setMsg] = useState("");
+  useEffect(() => {
+    if (!loja || !logado) return;
+    let vivo = true;
+    carregarPlanos().then((p) => { if (vivo) setPlanos(p); });
+    return () => { vivo = false; };
+  }, [loja, logado]);
+
+  const finalizar = (r) => {
+    setOcupado(false);
+    if (r.ok) { onComprou(); onFechar(); }
+    else if (r.erro) setMsg(r.erro);
+  };
+  const assinar = async () => {
+    const p = planos?.find((x) => x.tipo === escolhido);
+    if (!p) return;
+    setMsg(""); setOcupado(true);
+    finalizar(await comprar(p.pacote));
+  };
+  const restaurarCompras = async () => { setMsg(""); setOcupado(true); finalizar(await restaurar()); };
+  const comTeste = !!planos?.find((x) => x.tipo === escolhido)?.teste;
   return (
     <div role="dialog" aria-modal="true" aria-label="Malhix Premium"
       style={{ position: "fixed", inset: 0, zIndex: 90, background: "rgba(0,0,0,.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
@@ -162,24 +201,55 @@ function Paywall({ motivo, logado, onFechar, onEntrar }) {
             </div>
           ))}
         </div>
-        <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
-          <div style={{ flex: 1, border: `1px solid ${COR.line}`, borderRadius: 12, padding: "10px 12px", textAlign: "center" }}>
-            <div className="mono" style={{ fontSize: 17, fontWeight: 600 }}>R$ 14,90</div>
-            <div style={{ fontSize: 11.5, color: COR.mut }}>por mês</div>
-          </div>
-          <div style={{ flex: 1, border: `1px solid ${COR.amarelo}`, borderRadius: 12, padding: "10px 12px", textAlign: "center" }}>
-            <div className="mono" style={{ fontSize: 17, fontWeight: 600 }}>R$ 99,90</div>
-            <div style={{ fontSize: 11.5, color: COR.mut }}>por ano</div>
-          </div>
-        </div>
-        <button className="btn btn-full" disabled
-          style={{ background: COR.amarelo, borderColor: COR.amarelo, color: COR.bg, opacity: 0.55, cursor: "not-allowed" }}>
-          Assinatura em breve nas lojas
-        </button>
-        <p style={{ margin: "10px 0 0", fontSize: 12, lineHeight: 1.5, color: COR.mut, textAlign: "center" }}>
-          Quando a assinatura abrir, você terá 7 dias grátis para testar.
-          {!logado && " Entre na sua conta para o Premium ficar vinculado a você."}
-        </p>
+        {loja && logado ? (
+          <>
+            <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+              {planos === null && <div style={{ flex: 1, textAlign: "center", fontSize: 13, color: COR.mut, padding: 12 }}>Carregando planos…</div>}
+              {planos?.length === 0 && <div style={{ flex: 1, textAlign: "center", fontSize: 13, color: COR.mut, padding: 12 }}>Planos indisponíveis no momento. Tente mais tarde.</div>}
+              {planos?.map((p) => (
+                <button key={p.tipo} onClick={() => setEscolhido(p.tipo)}
+                  style={{ flex: 1, background: "none", color: "inherit", font: "inherit", cursor: "pointer",
+                    border: `1px solid ${escolhido === p.tipo ? COR.amarelo : COR.line}`, borderRadius: 12, padding: "10px 12px", textAlign: "center" }}>
+                  <div className="mono" style={{ fontSize: 17, fontWeight: 600 }}>{p.preco}</div>
+                  <div style={{ fontSize: 11.5, color: COR.mut }}>{p.tipo === "anual" ? "por ano" : "por mês"}</div>
+                </button>
+              ))}
+            </div>
+            <button className="btn btn-full" disabled={ocupado || !planos?.length} onClick={assinar}
+              style={{ background: COR.amarelo, borderColor: COR.amarelo, color: COR.bg, opacity: ocupado || !planos?.length ? 0.6 : 1 }}>
+              {ocupado ? "Aguarde…" : comTeste ? "Começar 7 dias grátis" : "Assinar Premium"}
+            </button>
+            {msg && <p role="alert" style={{ margin: "10px 0 0", fontSize: 12.5, lineHeight: 1.5, color: "#E5584F", textAlign: "center" }}>{msg}</p>}
+            <p style={{ margin: "10px 0 0", fontSize: 11.5, lineHeight: 1.55, color: COR.mut, textAlign: "center" }}>
+              A assinatura renova automaticamente e é cobrada na sua conta da loja (Apple ou Google) até você cancelar.
+              Você pode cancelar a qualquer momento nos ajustes da sua conta da loja, pelo menos 24 horas antes da renovação.
+              {comTeste && " O teste grátis vira cobrança ao final dos 7 dias, se não for cancelado."}
+              {" "}<a href="https://malhix.com.br/termos.html" target="_blank" rel="noopener noreferrer" style={{ color: COR.amarelo }}>Termos de uso</a>
+              {" · "}<a href="https://malhix.com.br/privacidade.html" target="_blank" rel="noopener noreferrer" style={{ color: COR.amarelo }}>Política de privacidade</a>
+            </p>
+            <button className="btn btn-full" disabled={ocupado} style={{ marginTop: 10 }} onClick={restaurarCompras}>Restaurar compras</button>
+          </>
+        ) : (
+          <>
+            <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+              <div style={{ flex: 1, border: `1px solid ${COR.line}`, borderRadius: 12, padding: "10px 12px", textAlign: "center" }}>
+                <div className="mono" style={{ fontSize: 17, fontWeight: 600 }}>R$ 14,90</div>
+                <div style={{ fontSize: 11.5, color: COR.mut }}>por mês</div>
+              </div>
+              <div style={{ flex: 1, border: `1px solid ${COR.amarelo}`, borderRadius: 12, padding: "10px 12px", textAlign: "center" }}>
+                <div className="mono" style={{ fontSize: 17, fontWeight: 600 }}>R$ 99,90</div>
+                <div style={{ fontSize: 11.5, color: COR.mut }}>por ano</div>
+              </div>
+            </div>
+            <button className="btn btn-full" disabled
+              style={{ background: COR.amarelo, borderColor: COR.amarelo, color: COR.bg, opacity: 0.55, cursor: "not-allowed" }}>
+              {loja ? "Entre na sua conta para assinar" : "Assinatura em breve nas lojas"}
+            </button>
+            <p style={{ margin: "10px 0 0", fontSize: 12, lineHeight: 1.5, color: COR.mut, textAlign: "center" }}>
+              {loja ? "A assinatura fica vinculada à sua conta Malhix." : "Quando a assinatura abrir, você terá 7 dias grátis para testar."}
+            </p>
+          </>
+        )}
         {!logado && (
           <button className="btn btn-full" style={{ marginTop: 10 }} onClick={onEntrar}>Entrar ou criar conta</button>
         )}
